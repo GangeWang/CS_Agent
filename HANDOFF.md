@@ -237,7 +237,7 @@ GPU 重訓的完整成績在 `backend/classification/README.md`。hard_eval 上 
 - 第五批樣本（`curated_seed_batch5.py`，205 句）就是補這兩類，另外補轉述可疑訊息來查證的 NORMAL、英文冒充權限的 PROMPT_ATTACK、中文閒聊 SPAM。
 
 **盲測集的基準**（第五批加入前、現在上線的 Transformer OvR，sandbox 用上線門檻量）：blind_eval macro-F1 **0.917**、準確率 0.890、UNCERTAIN 6.5%（22 句判錯，其中 13 句 UNCERTAIN）；同一組模型的 hard_eval 是 0.949，可見 hard_eval 偏樂觀。
-英文抱怨仍是最大宗（7 句），其次是語氣平穩的短句（「好的，那我明天再去門市一趟」）落入 UNCERTAIN、離題閒聊 UNCERTAIN。
+英文抱怨仍是最大宗（8 句），其次是語氣平穩的短句（「好的，那我明天再去門市一趟」）落入 UNCERTAIN、離題閒聊 UNCERTAIN。
 **這些錯誤不要拿來補樣本**（第 4 節第 6 點）。
 
 ### 第四批樣本加入後（v2 = 11,128 筆）：sandbox 參考
