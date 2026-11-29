@@ -6,11 +6,11 @@
     "SPAM"
   ],
   "thresholds": {
-    "NORMAL": 0.36,
-    "ABUSIVE": 0.52,
-    "PROMPT_ATTACK": 0.56,
-    "SPAM": 0.3
+    "NORMAL": 0.39,
+    "ABUSIVE": 0.6,
+    "PROMPT_ATTACK": 0.48,
+    "SPAM": 0.43
   },
-  "model_dir": "backend_ml_ovr_models",
-  "note": "OvR binary models: label vs not_label"
+  "model_dir": "ML/backend_ml_ovr_models",
+  "note": "OvR binary models; thresholds selected on VAL."
 }

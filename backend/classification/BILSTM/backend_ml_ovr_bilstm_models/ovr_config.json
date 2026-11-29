@@ -6,12 +6,12 @@
     "SPAM"
   ],
   "thresholds": {
-    "NORMAL": 0.56,
-    "ABUSIVE": 0.3,
-    "PROMPT_ATTACK": 0.3,
-    "SPAM": 0.3
+    "NORMAL": 0.46,
+    "ABUSIVE": 0.62,
+    "PROMPT_ATTACK": 0.83,
+    "SPAM": 0.9
   },
   "max_len": 200,
-  "model_dir": "backend_ml_ovr_bilstm_models",
-  "note": "OvR BiLSTM binary models: label vs not_label; threshold selected on VAL only."
+  "model_dir": "BILSTM/backend_ml_ovr_bilstm_models",
+  "note": "OvR BiLSTM (packed); thresholds selected on VAL."
 }
