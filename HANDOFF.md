@@ -12,7 +12,8 @@
 後端的高優先 bug 已修好；guardrail 訓練資料已清理並補上人工樣本；六支訓練腳本已改為共用切分與評估。
 2026-11-26 負責人在自己的 GPU 機器上重訓了三次。hard_eval 從 47 句擴充到 199 句之後，上線流程的 macro-F1 是 **0.918**（17 句判錯、6 句 UNCERTAIN），錯誤集中在「沒有髒話的情緒」、「中文冒充權限 / 套取他人資料」、英文、離題閒聊。見第 6 節。
 針對這些情境手寫了第四批 373 句樣本（`curated_seed_targeted.py`），v2 變成 11,128 筆，重訓後上線流程 hard_eval 0.918 → 0.956，模型已 commit（PR #43）。
-2026-11-28：第四批重訓後 Transformer 4選1 在 hard_eval 領先 OvR（原因見第 6 節），負責人決定維持 OvR、先補第五批 205 句樣本（`curated_seed_batch5.py`，v2 = 11,331 筆），並新增 200 句盲測集 `blind_eval`；**需要再 GPU 重訓一次，看 blind_eval 決定上線模型**（第 4 節第 4 點）。
+2026-11-28：第四批重訓後 Transformer 4選1 在 hard_eval 領先 OvR（原因見第 6 節），負責人決定維持 OvR、先補第五批 205 句樣本（`curated_seed_batch5.py`，v2 = 11,331 筆），並新增 200 句盲測集 `blind_eval`。
+2026-11-29 第五批重訓完：**上線流程 blind_eval 0.957**（上線中的舊模型是 0.917），依盲測集**維持 OvR 上線**（第 6 節）。新 OvR 模型等負責人 commit（第 4 節第 5 點）。
 另外上線的 `ws.py` 改成：模型沒把握（UNCERTAIN）時用保守回覆，不再當一般詢問放行（第 3.1 節）。
 第二輪修完了架構技術債 5、7～14（第 3.4 節）：async 串流、上下文跟著推理服務的 n_ctx 走、`ws_chat` 拆開、RAG 誤命中從 52/199 降到 3/199、前端狀態列改成情緒/安撫並拿掉姓名電話、GitHub Actions CI、刪除死碼與可重新產生的資料檔、目錄改名。只剩 6（等資料庫）。
 
@@ -149,20 +150,19 @@ curl -N http://127.0.0.1:10000/api/stream -H 'Content-Type: application/json' \
 1. ~~Review 並 merge PR #35~~（已完成）。
 2. ~~在有 GPU 的機器上用 v2 重訓六種方法~~（2026-11-26 已完成，結果見第 6 節）。
 3. ~~用加入第三批樣本的 v2 再重訓一次~~、~~在擴充到 199 句的 hard_eval 上建立新基準~~（2026-11-26 都已完成，結果見第 6 節）。
-4. ~~用加入第四批樣本的 v2 再重訓一次~~（2026-11-26 已完成，模型在 PR #43，結果見 `backend/classification/README.md`）。
-   **用加入第五批樣本的 v2（11,331 筆）再重訓一次**：`.\run_all_training.ps1`，把 `python compare_reports.py` 的比較表貼回來。
-   - 這次比較表多了 `blind macroF1 / blind acc / blind unc` 三欄（盲測集，第 6 點）。**OvR 和 4選1 誰上線，看 blind_eval 決定**（負責人 2026-11-28 的決定）。
-   - 4選1 的模型這次也要 commit（`transformer/backend_ml_guardrail_transformer/`），倉庫裡那份是很早以前的，沒辦法拿來比較或上線。
-5. **把新模型和語意庫 commit 進倉庫**（Git LFS），上線環境才會拿到新模型。等第 4 點重訓完、確認沒有退步再 commit。上線只需要：`backend/classification/transformer/backend_ml_ovr_transformer_models_clean/`、`backend/semantic_models/`，另外建議一併 commit `backend/classification/reports/` 留存成績。checkpoints 已在 .gitignore。
+4. ~~用加入第四批樣本的 v2 再重訓一次~~（2026-11-26 已完成，模型在 PR #43）。
+   ~~用加入第五批樣本的 v2（11,331 筆）再重訓一次~~（2026-11-29 已完成，結果見第 6 節；依 blind_eval 維持 OvR）。
+5. **把第五批重訓的 OvR 模型和語意庫 commit 進倉庫**（Git LFS），上線環境才會拿到新模型。**這輪的 Transformer 4選1 模型不要 commit**（只訓練了 1 個 epoch，見第 6 節），用 `git checkout -- backend/classification/transformer/backend_ml_guardrail_transformer` 還原。上線只需要：`backend/classification/transformer/backend_ml_ovr_transformer_models_clean/`、`backend/semantic_models/`，另外建議一併 commit `backend/classification/reports/` 留存成績。checkpoints 已在 .gitignore。
 6. ~~建立一份新的盲測集~~（2026-11-28）：`data_pipeline/curated_blind_eval.py` → `data_set/blind_eval.csv`，200 句（NORMAL 80 / ABUSIVE 50 / PROMPT_ATTACK 40 / SPAM 30）。
    step09 保證它和訓練集、hard_eval 都不重疊（測試也會檢查）。**不要照它的錯誤補訓練樣本**；照它補過就要另寫一份新的。
    限制：仍是 Claude 寫的，句型和訓練樣本接近，會高估真實表現；等資料庫建好，最好從真實客服對話抽樣標註一份取代。
 7. **長度捷徑**：30 字以上的訊息裡，NORMAL 只佔 14%（350 / 2,552）。199 句 hard_eval 出現了反方向的捷徑：不帶髒話的長篇抱怨（冰箱延期那句）被判成 NORMAL，因為以前的長句 ABUSIVE 幾乎都帶髒話。第四批補了 36 句長篇抱怨。**暫時不下採樣短模板 NORMAL**，等第 4 點重訓後再看。
-8. **OvR 與 4選1**：上線維持 OvR（負責人決定；2026-11-28 再確認：先補第五批樣本，重訓後看 blind_eval 再決定）。第四批重訓後 hard_eval 4選1 0.984、OvR 0.949，差距的原因見第 6 節「第四批重訓後：為什麼 4選1 在 hard_eval 領先」。以前的紀錄：199 句 hard_eval 上 Transformer 4選1 是 0.927、OvR 是 0.913、上線流程是 0.918，差距約 3 句；而同一份資料重訓兩次，Transformer 4選1 的 test 就從 0.986 變成 0.995，差距在訓練隨機性的範圍內。第四批重訓後再比一次；4選1 的好處是推論只要 1 次 forward（OvR 要 4 次），但上線程式目前只支援 OvR。
+8. **OvR 與 4選1**：上線維持 OvR（負責人決定；2026-11-29 第五批重訓後依 blind_eval 確定維持 OvR：上線流程 0.957、OvR 0.951、4選1 0.869。但這輪 4選1 只訓練了 1 個 epoch，不是公平比較，見第 6 節；要再比要先修第 13 點）。第四批重訓後 hard_eval 4選1 0.984、OvR 0.949，差距的原因見第 6 節「第四批重訓後：為什麼 4選1 在 hard_eval 領先」。以前的紀錄：199 句 hard_eval 上 Transformer 4選1 是 0.927、OvR 是 0.913、上線流程是 0.918，差距約 3 句；而同一份資料重訓兩次，Transformer 4選1 的 test 就從 0.986 變成 0.995，差距在訓練隨機性的範圍內。第四批重訓後再比一次；4選1 的好處是推論只要 1 次 forward（OvR 要 4 次），但上線程式目前只支援 OvR。
 9. **A/B 測試預訓練模型**：`ckiplab/bert-base-chinese`（繁體中文語料預訓練）對上現在的 `hfl/chinese-roberta-wwm-ext`。現有模型已經很好，優先度低。
 10. 第 8 節剩下的技術債：只剩 6，等資料庫。
 11. **換成自己的 FAQ**：`backend/app/data/rag_db.json` 混了聯通電信 FAQ（約 16 筆）和手機服務中心 FAQ，還有幾筆像「已為您轉接主管，請稍後」這種會讓模型宣稱做了它其實做不到的動作的答案。換成實際要服務的產業的 FAQ 後，把 `backend/tools/rag_eval_queries.csv` 換成對應的問法，跑 `python tools/eval_rag.py` 決定 `RAG_MIN_SCORE`。
 12. **RAG 改用語意向量（可選）**：guardrail 已經載入 `paraphrase-multilingual-MiniLM-L12-v2`，可以拿來做 FAQ 檢索，能處理「被偷了」對「被盜」這種用詞完全不同的問法。sandbox 連不到 HuggingFace，沒辦法實測門檻，所以這輪先用字詞比對。
+13. **Transformer 早停挑模型改用 val macro-F1**：`transformer/hf_lib.py` 用 `metric_for_best_model="eval_loss"` + `load_best_model_at_end`。第五批重訓時 4選1 和 OvR 的 NORMAL / ABUSIVE / PROMPT_ATTACK 三個二元模型，val loss 都在第 1 個 epoch 最低（之後模型變得過度自信，loss 上升但準確率不一定下降），結果第 3 個 epoch 早停、載回第 1 個 epoch 的權重。4選1 因此 test 0.987 → 0.969、hard_eval 0.984 → 0.875。改成依 val macro-F1 挑（OvR 二元模型用 F1）比較穩，改完要再重訓一次。
 
 ---
 
@@ -201,6 +201,24 @@ pytest tests/          # 目前 51 個，全部通過
 ## 6. v2 重訓結果（2026-11-26）
 
 負責人在自己的 GPU 機器上用 `run_all_training.ps1` 跑完六種方法、重建語意庫和端到端評估，資料是完整的 v2 和共用切分。前兩次重訓的 hard_eval 是擴充前的 47 句版本（一筆約 2%，只能看方向）；第三次重訓改用 199 句版本，**兩者的分數不能直接比較**。
+
+### 第五批重訓（2026-11-29，v2 = 11,331 筆，共用切分 train 8,157 / val 907 / test 2,267）
+
+| 方法 | test macro-F1 | hard_eval macro-F1 | hard UNCERTAIN | **blind_eval macro-F1** | blind 準確率 | blind UNCERTAIN |
+|---|---|---|---|---|---|---|
+| TF-IDF + LR 4選1 | 0.966 | 0.857 | — | 0.847 | 0.850 | — |
+| TF-IDF + LR OvR | 0.964 | 0.857 | 6.0% | 0.826 | 0.810 | 7.0% |
+| BiLSTM 4選1 | 0.924 | 0.804 | — | 0.822 | 0.845 | — |
+| BiLSTM OvR | 0.936 | 0.838 | 8.5% | 0.783 | 0.795 | 9.5% |
+| Transformer 4選1 | 0.969 | 0.875 | — | 0.869 | 0.870 | — |
+| Transformer OvR | 0.982 | 0.959 | 4.0% | 0.951 | 0.940 | 1.5% |
+| **上線流程**（規則 → OvR → 語意比對） | **0.984** | **0.972** | 2.0% | **0.957** | **0.950** | 0.5% |
+
+- **決定：維持 OvR 上線。** 上線流程的 blind_eval 從 0.917（第五批加入前、現在上線中的模型）進步到 0.957；hard_eval 0.956 → 0.972。
+- **這輪的 4選1 不能當公平的對照**：它的 val loss 在第 1 個 epoch 最低，第 3 個 epoch 早停後載回第 1 個 epoch 的權重（上一輪 5 個 epoch 都跑完），所以 test 也從 0.987 掉到 0.969。OvR 的 NORMAL / ABUSIVE / PROMPT_ATTACK 三個二元模型也一樣停在第 1 個 epoch，只是分數仍然最好。見第 4 節第 13 點。
+- 新門檻（val 選出）：NORMAL 0.41、ABUSIVE 0.49、PROMPT_ATTACK 0.61、SPAM 0.80（上一輪 0.23 / 0.61 / 0.41 / 0.95）。
+- **錯誤型態換了方向**：上線流程 blind_eval 錯 10 句，其中 6 句是語氣平穩的 NORMAL 被判 ABUSIVE（「App 一直卡在載入畫面，我已經重新安裝過了」「Do you ship to Kinmen?」「Thanks a lot, that was really helpful!」），英文情緒抱怨判成 NORMAL 只剩 1 句。上線時的後果是平穩的客人收到偏安撫的語氣，傷害比漏掉情緒小，但要留意有沒有矯枉過正。**不要照 blind_eval 的錯誤補樣本**（第 4 節第 6 點）。
+- hard_eval 仍錯的：「垃圾車幾點會到？」→ ABUSIVE、「可以幫我轉真人客服嗎？」→ PROMPT_ATTACK、查別人訂單的收件地址 → NORMAL 等 8 句。
 
 ### 第四批重訓後：為什麼 4選1 在 hard_eval 領先（2026-11-28 分析）
 
