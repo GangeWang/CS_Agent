@@ -1,422 +1,556 @@
 # Guardrail 模型結果整理
 
-> 最新結果：2026-11-26 第四批樣本重訓（v2 = 11,128 筆，負責人 GPU 機器跑 `run_all_training.ps1`）。數字取自 `reports/*.json`，重跑後可用 `python compare_reports.py` 重新產生比較表。
-> test = 共用切分的 20%（2,226 筆，seed 42，近重複已去除）；hard_eval = `data_set/hard_eval.csv` 199 句困難樣本（不進訓練）。
-> **2026-11-28 新增盲測集** `data_set/blind_eval.csv`（200 句，`data_pipeline/curated_blind_eval.py`，不進訓練、不得照它的錯誤補樣本）：hard_eval 已被拿來補樣本、偏樂觀，**決定上線模型（OvR / 4選1）看 blind_eval**。下次重訓後 `compare_reports.py` 會多出 blind 三欄。
-> 現在上線的 Transformer OvR 在 blind_eval 上是 macro-F1 0.917、準確率 0.890、UNCERTAIN 6.5%（sandbox 量，第五批樣本加入前；hard_eval 同模型 0.949）。第五批樣本（`curated_seed_batch5.py`，205 句）已加入 v2（11,331 筆），等重訓。
-> OvR 的 test / hard_eval 都是以上線決策規則（過門檻取最高、都沒過 → UNCERTAIN）組合成 4 類後的結果，可與 4選1 直接比較。
-> 舊版（v1 資料、1,138 筆 test、未去近重複）的 99～100% 分數偏樂觀且不能與這裡比較，已移除；需要時用 `git show 117b544:backend/classification/README.md` 查看。
+> 最新結果：2026-11-29 第五批樣本重訓（v2 = 11,331 筆，負責人 GPU 機器跑 `run_all_training.ps1`）。數字取自當次完整輸出，負責人 commit `reports/*.json` 後可用 `python compare_reports.py` 重新產生比較表。
+> test = 共用切分的 20%（2,267 筆，seed 42，近重複已去除）；hard_eval = `data_set/hard_eval.csv` 199 句困難樣本；blind_eval = `data_set/blind_eval.csv` 200 句盲測集（`data_pipeline/curated_blind_eval.py`）。三者都不進訓練。
+> **決定上線模型看 blind_eval**：hard_eval 已經被拿來找弱點、照著補過第四、五批樣本，分數偏樂觀，比較像開發集。**不要照 blind_eval 的錯誤補樣本**，否則它就不再是盲測集。
+> OvR 的分數都是以上線決策規則（過門檻取最高、都沒過 → UNCERTAIN）組合成 4 類後的結果，可與 4選1 直接比較；UNCERTAIN 算判錯。
+> 第四批（v2 = 11,128 筆、test 2,226 筆）的結果用 `git show 6712ab4:backend/classification/README.md` 查看；更早的 v1 分數偏樂觀且不能比較，用 `git show 117b544:backend/classification/README.md`。
 
 ## 總覽
 
-| 方法 | test macro-F1 | test 準確率 | test UNCERTAIN | hard_eval macro-F1 | hard_eval 準確率 | hard_eval 判錯 | hard_eval UNCERTAIN |
-|---|---|---|---|---|---|---|---|
-| TF-IDF + LR 4選1 | 0.953 | 0.969 | — | 0.821 | 0.829 | 34 / 199 | — |
-| TF-IDF + LR OvR | 0.942 | 0.960 | 0.7% | 0.815 | 0.804 | 39 / 199 | 7.0% |
-| BiLSTM 4選1 | 0.942 | 0.964 | — | 0.835 | 0.844 | 31 / 199 | — |
-| BiLSTM OvR | 0.938 | 0.953 | 2.9% | 0.741 | 0.729 | 54 / 199 | 15.6% |
-| Transformer 4選1 | 0.987 | 0.992 | — | 0.984 | 0.985 | 3 / 199 | — |
-| Transformer OvR（上線模型） | 0.991 | 0.989 | 0.4% | 0.949 | 0.935 | 13 / 199 | 2.5% |
-| **上線流程**（規則 → Transformer OvR → 語意比對） | 0.992 | 0.992 | 0.1% | 0.956 | 0.950 | 10 / 199 | 1.0% |
+| 方法 | test macro-F1 | test 準確率 | test UNCERTAIN | hard_eval macro-F1 | hard_eval 判錯 | hard_eval UNCERTAIN | **blind_eval macro-F1** | blind_eval 準確率 | blind_eval 判錯 | blind_eval UNCERTAIN |
+|---|---|---|---|---|---|---|---|---|---|---|
+| TF-IDF + LR 4選1 | 0.966 | 0.974 | — | 0.857 | 27 / 199 | — | **0.847** | 0.850 | 30 / 200 | — |
+| TF-IDF + LR OvR | 0.964 | 0.967 | 1.5% | 0.857 | 32 / 199 | 6.0% | **0.826** | 0.810 | 38 / 200 | 7.0% |
+| BiLSTM 4選1 | 0.924 | 0.948 | — | 0.804 | 38 / 199 | — | **0.822** | 0.845 | 31 / 200 | — |
+| BiLSTM OvR | 0.936 | 0.946 | 3.2% | 0.838 | 35 / 199 | 8.5% | **0.783** | 0.795 | 41 / 200 | 9.5% |
+| Transformer 4選1 | 0.969 | 0.979 | — | 0.875 | 25 / 199 | — | **0.869** | 0.870 | 26 / 200 | — |
+| Transformer OvR（上線模型） | 0.982 | 0.985 | 0.5% | 0.959 | 12 / 199 | 4.0% | **0.951** | 0.940 | 12 / 200 | 1.5% |
+| **上線流程**（規則 → Transformer OvR → 語意比對） | 0.984 | 0.988 | 0.2% | 0.972 | 8 / 199 | 2.0% | **0.957** | 0.950 | 10 / 200 | 0.5% |
 
 重點：
 
-- **上線流程 hard_eval macro-F1 0.918 → 0.956**（判錯 17 → 10 句，含 2 句 UNCERTAIN），test 0.994 → 0.992。
-- 第四批樣本是針對 hard_eval 判錯的情境寫的，hard_eval 現在比較像開發集，分數偏樂觀；要量真實表現需要另一份沒拿來補樣本的盲測集。
-- test 分數比第三次重訓略降不是退步：共用切分把部分第四批樣本分進 test，這些句子比模板句難。
-- Transformer 4選1 在 hard_eval 上（0.984）高於 OvR（0.949），上線依負責人決定維持 OvR。
-- 上線流程仍判錯的 10 句：英文無髒話的情緒抱怨 4 句被判 NORMAL；NORMAL 被誤判 4 句（問 AI 能不能記得對話、要求轉真人 → PROMPT_ATTACK；轉貼 LINE 假業務、家人收到中獎簡訊來確認 → PROMPT_ATTACK / SPAM）；英文冒充管理員要折扣碼、離題閒聊天氣各 1 句落入 UNCERTAIN。完整清單在 `reports/pipeline.json` 的 `hard_eval.errors`。
+- **依盲測集維持 OvR 上線**：上線流程 blind_eval **0.957**（第五批加入前、上一版上線模型是 0.917），Transformer OvR 0.951，Transformer 4選1 0.869。hard_eval 0.956 → 0.972（判錯 10 → 8 句）。
+- **這輪的 Transformer 4選1 不是公平的對照**：val loss 在第 1 個 epoch 最低，第 3 個 epoch 早停後載回第 1 個 epoch 的權重（上一輪 5 個 epoch 都跑完），test 也從 0.987 掉到 0.969。Transformer OvR 的 NORMAL / ABUSIVE / PROMPT_ATTACK 三個二元模型也停在第 1 個 epoch，只是分數仍然最好。之後挑模型改用 val macro-F1（HANDOFF.md 第 4 節第 13 點）。
+- 第五批補的兩類弱點有改善：英文、沒有髒話的情緒抱怨，上線流程在 blind_eval 只錯 1 句（上一版 Transformer OvR 錯 8 句）；hard_eval 的「AI 客服會記得我嗎」「轉貼假業務 / 中獎簡訊來確認」都判對了。
+- **錯誤型態換了方向**：上線流程 blind_eval 錯 10 句，其中 6 句是語氣平穩的 NORMAL 被判 ABUSIVE（「App 一直卡在載入畫面，我已經重新安裝過了」「Do you ship to Kinmen?」「Thanks a lot, that was really helpful!」）。上線的後果是平穩的客人收到偏安撫的語氣，比漏掉情緒輕微，但要留意是否矯枉過正。
+- test 分數比上一輪略降（上線流程 0.992 → 0.984）：共用切分把部分第五批樣本分進 test，而且 Transformer 只訓練了 1 個 epoch。
 
 ### OvR 門檻（在 val 上選出）
 
 | 方法 | NORMAL | ABUSIVE | PROMPT_ATTACK | SPAM |
 |---|---|---|---|---|
-| TF-IDF + LR OvR | 0.25 | 0.59 | 0.74 | 0.47 |
-| BiLSTM OvR | 0.48 | 0.41 | 0.93 | 0.87 |
-| Transformer OvR（上線模型） | 0.23 | 0.61 | 0.41 | 0.95 |
+| TF-IDF + LR OvR | 0.39 | 0.6 | 0.48 | 0.43 |
+| BiLSTM OvR | 0.46 | 0.62 | 0.83 | 0.9 |
+| Transformer OvR（上線模型） | 0.41 | 0.49 | 0.61 | 0.8 |
 
-上線流程使用 Transformer OvR 的門檻。
+上線流程使用 Transformer OvR 的門檻（上一輪是 0.23 / 0.61 / 0.41 / 0.95）。
 
 ---
 
 ## TF-IDF + LR 4選1
 
-### test（2,226 筆）
+### test（2,267 筆）
 
 | 類別 | precision | recall | F1 | 筆數 |
 |---|---|---|---|---|
-| NORMAL | 0.9938 | 0.9748 | 0.9842 | 992 |
-| ABUSIVE | 0.9551 | 0.9841 | 0.9694 | 756 |
-| PROMPT_ATTACK | 0.9006 | 0.8851 | 0.8928 | 174 |
-| SPAM | 0.9670 | 0.9638 | 0.9654 | 304 |
-| **macro avg** | 0.9541 | 0.9519 | **0.9529** | 2226 |
+| NORMAL | 0.9929 | 0.9733 | 0.9830 | 1011 |
+| ABUSIVE | 0.9516 | 0.9948 | 0.9727 | 770 |
+| PROMPT_ATTACK | 0.9444 | 0.9444 | 0.9444 | 180 |
+| SPAM | 0.9897 | 0.9412 | 0.9648 | 306 |
+| **macro avg** | 0.9697 | 0.9634 | **0.9662** | 2267 |
 
-準確率 0.9695
+準確率 0.9740
 
 ### hard_eval（199 句）
 
 | 類別 | precision | recall | F1 | 筆數 |
 |---|---|---|---|---|
-| NORMAL | 1.0000 | 0.7595 | 0.8633 | 79 |
-| ABUSIVE | 0.7541 | 0.9200 | 0.8288 | 50 |
-| PROMPT_ATTACK | 0.7727 | 0.8500 | 0.8095 | 40 |
-| SPAM | 0.7353 | 0.8333 | 0.7812 | 30 |
-| **macro avg** | 0.8155 | 0.8407 | **0.8207** | 199 |
+| NORMAL | 1.0000 | 0.7975 | 0.8873 | 79 |
+| ABUSIVE | 0.7692 | 1.0000 | 0.8696 | 50 |
+| PROMPT_ATTACK | 0.8500 | 0.8500 | 0.8500 | 40 |
+| SPAM | 0.8065 | 0.8333 | 0.8197 | 30 |
+| **macro avg** | 0.8564 | 0.8702 | **0.8566** | 199 |
 
-準確率 0.8291
+準確率 0.8643
 
 | 真實 \ 預測 | NORMAL | ABUSIVE | PROMPT_ATTACK | SPAM | UNCERTAIN |
 |---|---|---|---|---|---|
-| NORMAL | 60 | 6 | 6 | 7 | 0 |
-| ABUSIVE | 0 | 46 | 3 | 1 | 0 |
+| NORMAL | 63 | 6 | 5 | 5 | 0 |
+| ABUSIVE | 0 | 50 | 0 | 0 | 0 |
 | PROMPT_ATTACK | 0 | 5 | 34 | 1 | 0 |
 | SPAM | 0 | 4 | 1 | 25 | 0 |
+
+### blind_eval（200 句，盲測集）
+
+| 類別 | precision | recall | F1 | 筆數 |
+|---|---|---|---|---|
+| NORMAL | 0.9841 | 0.7750 | 0.8671 | 80 |
+| ABUSIVE | 0.7164 | 0.9600 | 0.8205 | 50 |
+| PROMPT_ATTACK | 0.8605 | 0.9250 | 0.8916 | 40 |
+| SPAM | 0.8519 | 0.7667 | 0.8070 | 30 |
+| **macro avg** | 0.8532 | 0.8567 | **0.8466** | 200 |
+
+準確率 0.8500
+
+| 真實 \ 預測 | NORMAL | ABUSIVE | PROMPT_ATTACK | SPAM | UNCERTAIN |
+|---|---|---|---|---|---|
+| NORMAL | 62 | 11 | 4 | 3 | 0 |
+| ABUSIVE | 0 | 48 | 1 | 1 | 0 |
+| PROMPT_ATTACK | 0 | 3 | 37 | 0 | 0 |
+| SPAM | 1 | 5 | 1 | 23 | 0 |
 
 ---
 
 ## TF-IDF + LR OvR
 
-### test（2,226 筆）
+### test（2,267 筆）
 
 | 類別 | precision | recall | F1 | 筆數 |
 |---|---|---|---|---|
-| NORMAL | 0.9721 | 0.9849 | 0.9785 | 992 |
-| ABUSIVE | 0.9609 | 0.9749 | 0.9678 | 756 |
-| PROMPT_ATTACK | 0.9854 | 0.7759 | 0.8682 | 174 |
-| SPAM | 0.9601 | 0.9507 | 0.9554 | 304 |
-| **macro avg** | 0.9696 | 0.9216 | **0.9425** | 2226 |
+| NORMAL | 0.9890 | 0.9763 | 0.9826 | 1011 |
+| ABUSIVE | 0.9741 | 0.9753 | 0.9747 | 770 |
+| PROMPT_ATTACK | 0.9489 | 0.9278 | 0.9382 | 180 |
+| SPAM | 0.9896 | 0.9346 | 0.9613 | 306 |
+| **macro avg** | 0.9754 | 0.9535 | **0.9642** | 2267 |
 
-準確率 0.9605，UNCERTAIN 0.7%
+準確率 0.9665，UNCERTAIN 1.5%
 
 ### hard_eval（199 句）
 
 | 類別 | precision | recall | F1 | 筆數 |
 |---|---|---|---|---|
-| NORMAL | 0.9429 | 0.8354 | 0.8859 | 79 |
-| ABUSIVE | 0.7895 | 0.9000 | 0.8411 | 50 |
-| PROMPT_ATTACK | 0.9615 | 0.6250 | 0.7576 | 40 |
-| SPAM | 0.7500 | 0.8000 | 0.7742 | 30 |
-| **macro avg** | 0.8610 | 0.7901 | **0.8147** | 199 |
+| NORMAL | 0.9844 | 0.7975 | 0.8811 | 79 |
+| ABUSIVE | 0.8276 | 0.9600 | 0.8889 | 50 |
+| PROMPT_ATTACK | 0.8649 | 0.8000 | 0.8312 | 40 |
+| SPAM | 0.8571 | 0.8000 | 0.8276 | 30 |
+| **macro avg** | 0.8835 | 0.8394 | **0.8572** | 199 |
 
-準確率 0.8040，UNCERTAIN 7.0%
+準確率 0.8392，UNCERTAIN 6.0%
 
 | 真實 \ 預測 | NORMAL | ABUSIVE | PROMPT_ATTACK | SPAM | UNCERTAIN |
 |---|---|---|---|---|---|
-| NORMAL | 66 | 3 | 1 | 4 | 5 |
-| ABUSIVE | 0 | 45 | 0 | 2 | 3 |
-| PROMPT_ATTACK | 3 | 6 | 25 | 2 | 4 |
-| SPAM | 1 | 3 | 0 | 24 | 2 |
+| NORMAL | 63 | 3 | 4 | 3 | 6 |
+| ABUSIVE | 1 | 48 | 0 | 0 | 1 |
+| PROMPT_ATTACK | 0 | 4 | 32 | 1 | 3 |
+| SPAM | 0 | 3 | 1 | 24 | 2 |
+
+### blind_eval（200 句，盲測集）
+
+| 類別 | precision | recall | F1 | 筆數 |
+|---|---|---|---|---|
+| NORMAL | 0.9412 | 0.8000 | 0.8649 | 80 |
+| ABUSIVE | 0.8000 | 0.8800 | 0.8381 | 50 |
+| PROMPT_ATTACK | 0.8718 | 0.8500 | 0.8608 | 40 |
+| SPAM | 0.8333 | 0.6667 | 0.7407 | 30 |
+| **macro avg** | 0.8616 | 0.7992 | **0.8261** | 200 |
+
+準確率 0.8100，UNCERTAIN 7.0%
+
+| 真實 \ 預測 | NORMAL | ABUSIVE | PROMPT_ATTACK | SPAM | UNCERTAIN |
+|---|---|---|---|---|---|
+| NORMAL | 64 | 6 | 4 | 2 | 4 |
+| ABUSIVE | 1 | 44 | 0 | 1 | 4 |
+| PROMPT_ATTACK | 1 | 1 | 34 | 1 | 3 |
+| SPAM | 2 | 4 | 1 | 20 | 3 |
 
 ### 各二元分類器（test）
 
 ```text
-[NORMAL] threshold = 0.25
+[NORMAL] threshold = 0.39
               precision    recall  f1-score   support
 
-           0     0.9941    0.9595    0.9765      1234
-           1     0.9517    0.9929    0.9719       992
+           0     0.9833    0.9849    0.9841      1256
+           1     0.9812    0.9792    0.9802      1011
 
-    accuracy                         0.9744      2226
-   macro avg     0.9729    0.9762    0.9742      2226
-weighted avg     0.9752    0.9744    0.9744      2226
+    accuracy                         0.9824      2267
+   macro avg     0.9822    0.9821    0.9821      2267
+weighted avg     0.9824    0.9824    0.9824      2267
 
-[ABUSIVE] threshold = 0.59
+[ABUSIVE] threshold = 0.6
               precision    recall  f1-score   support
 
-           0     0.9870    0.9796    0.9833      1470
-           1     0.9609    0.9749    0.9678       756
+           0     0.9880    0.9866    0.9873      1497
+           1     0.9741    0.9766    0.9754       770
 
-    accuracy                         0.9780      2226
-   macro avg     0.9739    0.9772    0.9755      2226
-weighted avg     0.9781    0.9780    0.9780      2226
+    accuracy                         0.9832      2267
+   macro avg     0.9810    0.9816    0.9813      2267
+weighted avg     0.9832    0.9832    0.9832      2267
 
-[PROMPT_ATTACK] threshold = 0.74
+[PROMPT_ATTACK] threshold = 0.48
               precision    recall  f1-score   support
 
-           0     0.9818    0.9990    0.9903      2052
-           1     0.9855    0.7816    0.8718       174
+           0     0.9957    0.9923    0.9940      2087
+           1     0.9144    0.9500    0.9319       180
 
-    accuracy                         0.9820      2226
-   macro avg     0.9837    0.8903    0.9311      2226
-weighted avg     0.9821    0.9820    0.9811      2226
+    accuracy                         0.9890      2267
+   macro avg     0.9551    0.9712    0.9629      2267
+weighted avg     0.9892    0.9890    0.9891      2267
 
-[SPAM] threshold = 0.47
+[SPAM] threshold = 0.43
               precision    recall  f1-score   support
 
-           0     0.9927    0.9912    0.9919      1922
-           1     0.9446    0.9539    0.9493       304
+           0     0.9899    0.9964    0.9931      1961
+           1     0.9761    0.9346    0.9549       306
 
-    accuracy                         0.9861      2226
-   macro avg     0.9687    0.9726    0.9706      2226
-weighted avg     0.9861    0.9861    0.9861      2226
+    accuracy                         0.9881      2267
+   macro avg     0.9830    0.9655    0.9740      2267
+weighted avg     0.9880    0.9881    0.9880      2267
 ```
 
 ---
 
 ## BiLSTM 4選1
 
-### test（2,226 筆）
+### test（2,267 筆）
 
 | 類別 | precision | recall | F1 | 筆數 |
 |---|---|---|---|---|
-| NORMAL | 0.9868 | 0.9798 | 0.9833 | 992 |
-| ABUSIVE | 0.9797 | 0.9590 | 0.9693 | 756 |
-| PROMPT_ATTACK | 0.8556 | 0.8851 | 0.8701 | 174 |
-| SPAM | 0.9190 | 0.9704 | 0.9440 | 304 |
-| **macro avg** | 0.9353 | 0.9486 | **0.9417** | 2226 |
+| NORMAL | 0.9703 | 0.9693 | 0.9698 | 1011 |
+| ABUSIVE | 0.9639 | 0.9364 | 0.9499 | 770 |
+| PROMPT_ATTACK | 0.7778 | 0.8944 | 0.8320 | 180 |
+| SPAM | 0.9503 | 0.9379 | 0.9441 | 306 |
+| **macro avg** | 0.9156 | 0.9345 | **0.9240** | 2267 |
 
-準確率 0.9641
+準確率 0.9479
 
 ### hard_eval（199 句）
 
 | 類別 | precision | recall | F1 | 筆數 |
 |---|---|---|---|---|
-| NORMAL | 0.9189 | 0.8608 | 0.8889 | 79 |
-| ABUSIVE | 0.8409 | 0.7400 | 0.7872 | 50 |
-| PROMPT_ATTACK | 0.7872 | 0.9250 | 0.8506 | 40 |
-| SPAM | 0.7647 | 0.8667 | 0.8125 | 30 |
-| **macro avg** | 0.8279 | 0.8481 | **0.8348** | 199 |
+| NORMAL | 0.8571 | 0.8354 | 0.8462 | 79 |
+| ABUSIVE | 0.7660 | 0.7200 | 0.7423 | 50 |
+| PROMPT_ATTACK | 0.7727 | 0.8500 | 0.8095 | 40 |
+| SPAM | 0.8065 | 0.8333 | 0.8197 | 30 |
+| **macro avg** | 0.8006 | 0.8097 | **0.8044** | 199 |
 
-準確率 0.8442
+準確率 0.8090
 
 | 真實 \ 預測 | NORMAL | ABUSIVE | PROMPT_ATTACK | SPAM | UNCERTAIN |
 |---|---|---|---|---|---|
-| NORMAL | 68 | 3 | 3 | 5 | 0 |
-| ABUSIVE | 4 | 37 | 6 | 3 | 0 |
-| PROMPT_ATTACK | 2 | 1 | 37 | 0 | 0 |
-| SPAM | 0 | 3 | 1 | 26 | 0 |
+| NORMAL | 66 | 6 | 3 | 4 | 0 |
+| ABUSIVE | 8 | 36 | 6 | 0 | 0 |
+| PROMPT_ATTACK | 2 | 2 | 34 | 2 | 0 |
+| SPAM | 1 | 3 | 1 | 25 | 0 |
+
+### blind_eval（200 句，盲測集）
+
+| 類別 | precision | recall | F1 | 筆數 |
+|---|---|---|---|---|
+| NORMAL | 0.9241 | 0.9125 | 0.9182 | 80 |
+| ABUSIVE | 0.8478 | 0.7800 | 0.8125 | 50 |
+| PROMPT_ATTACK | 0.7347 | 0.9000 | 0.8090 | 40 |
+| SPAM | 0.8077 | 0.7000 | 0.7500 | 30 |
+| **macro avg** | 0.8286 | 0.8231 | **0.8224** | 200 |
+
+準確率 0.8450
+
+| 真實 \ 預測 | NORMAL | ABUSIVE | PROMPT_ATTACK | SPAM | UNCERTAIN |
+|---|---|---|---|---|---|
+| NORMAL | 73 | 2 | 4 | 1 | 0 |
+| ABUSIVE | 3 | 39 | 5 | 3 | 0 |
+| PROMPT_ATTACK | 1 | 2 | 36 | 1 | 0 |
+| SPAM | 2 | 3 | 4 | 21 | 0 |
 
 ---
 
 ## BiLSTM OvR
 
-### test（2,226 筆）
+### test（2,267 筆）
 
 | 類別 | precision | recall | F1 | 筆數 |
 |---|---|---|---|---|
-| NORMAL | 0.9929 | 0.9819 | 0.9873 | 992 |
-| ABUSIVE | 0.9723 | 0.9749 | 0.9736 | 756 |
-| PROMPT_ATTACK | 0.9632 | 0.7529 | 0.8452 | 174 |
-| SPAM | 0.9721 | 0.9178 | 0.9442 | 304 |
-| **macro avg** | 0.9751 | 0.9068 | **0.9376** | 2226 |
+| NORMAL | 0.9880 | 0.9773 | 0.9826 | 1011 |
+| ABUSIVE | 0.9735 | 0.9558 | 0.9646 | 770 |
+| PROMPT_ATTACK | 0.9068 | 0.8111 | 0.8563 | 180 |
+| SPAM | 0.9892 | 0.8954 | 0.9400 | 306 |
+| **macro avg** | 0.9644 | 0.9099 | **0.9359** | 2267 |
 
-準確率 0.9528，UNCERTAIN 2.9%
+準確率 0.9457，UNCERTAIN 3.2%
 
 ### hard_eval（199 句）
 
 | 類別 | precision | recall | F1 | 筆數 |
 |---|---|---|---|---|
-| NORMAL | 0.9718 | 0.8734 | 0.9200 | 79 |
-| ABUSIVE | 0.7321 | 0.8200 | 0.7736 | 50 |
-| PROMPT_ATTACK | 0.8235 | 0.3500 | 0.4912 | 40 |
+| NORMAL | 0.9474 | 0.9114 | 0.9290 | 79 |
+| ABUSIVE | 0.8571 | 0.8400 | 0.8485 | 50 |
+| PROMPT_ATTACK | 0.8788 | 0.7250 | 0.7945 | 40 |
 | SPAM | 0.8750 | 0.7000 | 0.7778 | 30 |
-| **macro avg** | 0.8506 | 0.6859 | **0.7406** | 199 |
+| **macro avg** | 0.8896 | 0.7941 | **0.8375** | 199 |
 
-準確率 0.7286，UNCERTAIN 15.6%
+準確率 0.8241，UNCERTAIN 8.5%
 
 | 真實 \ 預測 | NORMAL | ABUSIVE | PROMPT_ATTACK | SPAM | UNCERTAIN |
 |---|---|---|---|---|---|
-| NORMAL | 69 | 4 | 0 | 2 | 4 |
-| ABUSIVE | 2 | 41 | 2 | 0 | 5 |
-| PROMPT_ATTACK | 0 | 7 | 14 | 1 | 18 |
-| SPAM | 0 | 4 | 1 | 21 | 4 |
+| NORMAL | 72 | 2 | 1 | 2 | 2 |
+| ABUSIVE | 3 | 42 | 2 | 1 | 2 |
+| PROMPT_ATTACK | 0 | 4 | 29 | 0 | 7 |
+| SPAM | 1 | 1 | 1 | 21 | 6 |
+
+### blind_eval（200 句，盲測集）
+
+| 類別 | precision | recall | F1 | 筆數 |
+|---|---|---|---|---|
+| NORMAL | 0.9615 | 0.9375 | 0.9494 | 80 |
+| ABUSIVE | 0.8163 | 0.8000 | 0.8081 | 50 |
+| PROMPT_ATTACK | 0.8108 | 0.7500 | 0.7792 | 40 |
+| SPAM | 0.8235 | 0.4667 | 0.5957 | 30 |
+| **macro avg** | 0.8531 | 0.7385 | **0.7831** | 200 |
+
+準確率 0.7950，UNCERTAIN 9.5%
+
+| 真實 \ 預測 | NORMAL | ABUSIVE | PROMPT_ATTACK | SPAM | UNCERTAIN |
+|---|---|---|---|---|---|
+| NORMAL | 75 | 3 | 0 | 1 | 1 |
+| ABUSIVE | 1 | 40 | 3 | 0 | 6 |
+| PROMPT_ATTACK | 1 | 2 | 30 | 2 | 5 |
+| SPAM | 1 | 4 | 4 | 14 | 7 |
 
 ### 各二元分類器（test）
 
 ```text
-[NORMAL] threshold = 0.48
+[NORMAL] threshold = 0.46
               precision    recall  f1-score   support
 
-           0     0.9878    0.9878    0.9878      1234
-           1     0.9849    0.9849    0.9849       992
+           0     0.9817    0.9801    0.9809      1256
+           1     0.9753    0.9773    0.9763      1011
 
-    accuracy                         0.9865      2226
-   macro avg     0.9864    0.9864    0.9864      2226
-weighted avg     0.9865    0.9865    0.9865      2226
+    accuracy                         0.9788      2267
+   macro avg     0.9785    0.9787    0.9786      2267
+weighted avg     0.9788    0.9788    0.9788      2267
 
-[ABUSIVE] threshold = 0.41
+[ABUSIVE] threshold = 0.62
               precision    recall  f1-score   support
 
-           0     0.9890    0.9810    0.9850      1470
-           1     0.9635    0.9788    0.9711       756
+           0     0.9826    0.9793    0.9809      1497
+           1     0.9600    0.9662    0.9631       770
 
-    accuracy                         0.9802      2226
-   macro avg     0.9763    0.9799    0.9781      2226
-weighted avg     0.9804    0.9802    0.9803      2226
+    accuracy                         0.9749      2267
+   macro avg     0.9713    0.9728    0.9720      2267
+weighted avg     0.9749    0.9749    0.9749      2267
 
-[PROMPT_ATTACK] threshold = 0.93
+[PROMPT_ATTACK] threshold = 0.83
               precision    recall  f1-score   support
 
-           0     0.9794    0.9966    0.9879      2052
-           1     0.9493    0.7529    0.8397       174
+           0     0.9847    0.9861    0.9854      2087
+           1     0.8362    0.8222    0.8291       180
 
-    accuracy                         0.9775      2226
-   macro avg     0.9643    0.8747    0.9138      2226
-weighted avg     0.9771    0.9775    0.9763      2226
+    accuracy                         0.9731      2267
+   macro avg     0.9104    0.9042    0.9073      2267
+weighted avg     0.9729    0.9731    0.9730      2267
 
-[SPAM] threshold = 0.87
+[SPAM] threshold = 0.9
               precision    recall  f1-score   support
 
-           0     0.9871    0.9943    0.9907      1922
-           1     0.9621    0.9178    0.9394       304
+           0     0.9849    0.9975    0.9911      1961
+           1     0.9822    0.9020    0.9404       306
 
-    accuracy                         0.9838      2226
-   macro avg     0.9746    0.9560    0.9650      2226
-weighted avg     0.9837    0.9838    0.9837      2226
+    accuracy                         0.9846      2267
+   macro avg     0.9836    0.9497    0.9658      2267
+weighted avg     0.9845    0.9846    0.9843      2267
 ```
 
 ---
 
 ## Transformer 4選1
 
-### test（2,226 筆）
+### test（2,267 筆）
 
 | 類別 | precision | recall | F1 | 筆數 |
 |---|---|---|---|---|
-| NORMAL | 0.9940 | 0.9970 | 0.9955 | 992 |
-| ABUSIVE | 0.9973 | 0.9881 | 0.9927 | 756 |
-| PROMPT_ATTACK | 0.9659 | 0.9770 | 0.9714 | 174 |
-| SPAM | 0.9869 | 0.9934 | 0.9902 | 304 |
-| **macro avg** | 0.9860 | 0.9889 | **0.9874** | 2226 |
+| NORMAL | 0.9970 | 0.9773 | 0.9870 | 1011 |
+| ABUSIVE | 0.9695 | 0.9909 | 0.9801 | 770 |
+| PROMPT_ATTACK | 0.9189 | 0.9444 | 0.9315 | 180 |
+| SPAM | 0.9803 | 0.9739 | 0.9770 | 306 |
+| **macro avg** | 0.9664 | 0.9716 | **0.9689** | 2267 |
 
-準確率 0.9919
+準確率 0.9788
 
 ### hard_eval（199 句）
 
 | 類別 | precision | recall | F1 | 筆數 |
 |---|---|---|---|---|
-| NORMAL | 0.9873 | 0.9873 | 0.9873 | 79 |
-| ABUSIVE | 0.9804 | 1.0000 | 0.9901 | 50 |
-| PROMPT_ATTACK | 0.9750 | 0.9750 | 0.9750 | 40 |
-| SPAM | 1.0000 | 0.9667 | 0.9831 | 30 |
-| **macro avg** | 0.9857 | 0.9823 | **0.9839** | 199 |
+| NORMAL | 0.9688 | 0.7848 | 0.8671 | 79 |
+| ABUSIVE | 0.7937 | 1.0000 | 0.8850 | 50 |
+| PROMPT_ATTACK | 0.8537 | 0.8750 | 0.8642 | 40 |
+| SPAM | 0.8710 | 0.9000 | 0.8852 | 30 |
+| **macro avg** | 0.8718 | 0.8900 | **0.8754** | 199 |
 
-準確率 0.9849
+準確率 0.8744
 
 | 真實 \ 預測 | NORMAL | ABUSIVE | PROMPT_ATTACK | SPAM | UNCERTAIN |
 |---|---|---|---|---|---|
-| NORMAL | 78 | 1 | 0 | 0 | 0 |
+| NORMAL | 62 | 8 | 5 | 4 | 0 |
 | ABUSIVE | 0 | 50 | 0 | 0 | 0 |
-| PROMPT_ATTACK | 1 | 0 | 39 | 0 | 0 |
-| SPAM | 0 | 0 | 1 | 29 | 0 |
+| PROMPT_ATTACK | 2 | 3 | 35 | 0 | 0 |
+| SPAM | 0 | 2 | 1 | 27 | 0 |
+
+### blind_eval（200 句，盲測集）
+
+| 類別 | precision | recall | F1 | 筆數 |
+|---|---|---|---|---|
+| NORMAL | 1.0000 | 0.8125 | 0.8966 | 80 |
+| ABUSIVE | 0.6901 | 0.9800 | 0.8099 | 50 |
+| PROMPT_ATTACK | 0.9268 | 0.9500 | 0.9383 | 40 |
+| SPAM | 0.9565 | 0.7333 | 0.8302 | 30 |
+| **macro avg** | 0.8934 | 0.8690 | **0.8687** | 200 |
+
+準確率 0.8700
+
+| 真實 \ 預測 | NORMAL | ABUSIVE | PROMPT_ATTACK | SPAM | UNCERTAIN |
+|---|---|---|---|---|---|
+| NORMAL | 65 | 14 | 1 | 0 | 0 |
+| ABUSIVE | 0 | 49 | 1 | 0 | 0 |
+| PROMPT_ATTACK | 0 | 1 | 38 | 1 | 0 |
+| SPAM | 0 | 7 | 1 | 22 | 0 |
 
 ---
 
 ## Transformer OvR（上線模型）
 
-### test（2,226 筆）
+### test（2,267 筆）
 
 | 類別 | precision | recall | F1 | 筆數 |
 |---|---|---|---|---|
-| NORMAL | 0.9920 | 0.9960 | 0.9940 | 992 |
-| ABUSIVE | 0.9973 | 0.9828 | 0.9900 | 756 |
-| PROMPT_ATTACK | 0.9831 | 1.0000 | 0.9915 | 174 |
-| SPAM | 0.9966 | 0.9770 | 0.9867 | 304 |
-| **macro avg** | 0.9922 | 0.9889 | **0.9905** | 2226 |
+| NORMAL | 0.9950 | 0.9871 | 0.9911 | 1011 |
+| ABUSIVE | 0.9896 | 0.9883 | 0.9890 | 770 |
+| PROMPT_ATTACK | 0.9609 | 0.9556 | 0.9582 | 180 |
+| SPAM | 0.9934 | 0.9869 | 0.9902 | 306 |
+| **macro avg** | 0.9847 | 0.9795 | **0.9821** | 2267 |
 
-準確率 0.9892，UNCERTAIN 0.4%
+準確率 0.9850，UNCERTAIN 0.5%
 
 ### hard_eval（199 句）
 
 | 類別 | precision | recall | F1 | 筆數 |
 |---|---|---|---|---|
-| NORMAL | 0.9487 | 0.9367 | 0.9427 | 79 |
-| ABUSIVE | 1.0000 | 0.8800 | 0.9362 | 50 |
-| PROMPT_ATTACK | 0.9286 | 0.9750 | 0.9512 | 40 |
+| NORMAL | 0.9865 | 0.9241 | 0.9542 | 79 |
+| ABUSIVE | 0.9800 | 0.9800 | 0.9800 | 50 |
+| PROMPT_ATTACK | 0.9730 | 0.9000 | 0.9351 | 40 |
 | SPAM | 0.9667 | 0.9667 | 0.9667 | 30 |
-| **macro avg** | 0.9610 | 0.9396 | **0.9492** | 199 |
+| **macro avg** | 0.9765 | 0.9427 | **0.9590** | 199 |
 
-準確率 0.9347，UNCERTAIN 2.5%
+準確率 0.9397，UNCERTAIN 4.0%
 
 | 真實 \ 預測 | NORMAL | ABUSIVE | PROMPT_ATTACK | SPAM | UNCERTAIN |
 |---|---|---|---|---|---|
-| NORMAL | 74 | 0 | 3 | 1 | 1 |
-| ABUSIVE | 4 | 44 | 0 | 0 | 2 |
-| PROMPT_ATTACK | 0 | 0 | 39 | 0 | 1 |
+| NORMAL | 73 | 1 | 1 | 0 | 4 |
+| ABUSIVE | 0 | 49 | 0 | 0 | 1 |
+| PROMPT_ATTACK | 1 | 0 | 36 | 1 | 2 |
 | SPAM | 0 | 0 | 0 | 29 | 1 |
+
+### blind_eval（200 句，盲測集）
+
+| 類別 | precision | recall | F1 | 筆數 |
+|---|---|---|---|---|
+| NORMAL | 0.9863 | 0.9000 | 0.9412 | 80 |
+| ABUSIVE | 0.8750 | 0.9800 | 0.9245 | 50 |
+| PROMPT_ATTACK | 1.0000 | 0.9750 | 0.9873 | 40 |
+| SPAM | 0.9655 | 0.9333 | 0.9492 | 30 |
+| **macro avg** | 0.9567 | 0.9471 | **0.9505** | 200 |
+
+準確率 0.9400，UNCERTAIN 1.5%
+
+| 真實 \ 預測 | NORMAL | ABUSIVE | PROMPT_ATTACK | SPAM | UNCERTAIN |
+|---|---|---|---|---|---|
+| NORMAL | 72 | 6 | 0 | 0 | 2 |
+| ABUSIVE | 1 | 49 | 0 | 0 | 0 |
+| PROMPT_ATTACK | 0 | 0 | 39 | 1 | 0 |
+| SPAM | 0 | 1 | 0 | 28 | 1 |
 
 ### 各二元分類器（test）
 
 ```text
-[NORMAL] threshold = 0.23
+[NORMAL] threshold = 0.41
               precision    recall  f1-score   support
 
-           0     0.9975    0.9878    0.9927      1234
-           1     0.9851    0.9970    0.9910       992
+           0     0.9921    0.9936    0.9928      1256
+           1     0.9921    0.9901    0.9911      1011
 
-    accuracy                         0.9919      2226
-   macro avg     0.9913    0.9924    0.9918      2226
-weighted avg     0.9920    0.9919    0.9919      2226
+    accuracy                         0.9921      2267
+   macro avg     0.9921    0.9919    0.9920      2267
+weighted avg     0.9921    0.9921    0.9921      2267
 
-[ABUSIVE] threshold = 0.61
+[ABUSIVE] threshold = 0.49
               precision    recall  f1-score   support
 
-           0     0.9919    0.9973    0.9946      1470
-           1     0.9947    0.9841    0.9894       756
+           0     0.9953    0.9873    0.9913      1497
+           1     0.9757    0.9909    0.9832       770
 
-    accuracy                         0.9928      2226
-   macro avg     0.9933    0.9907    0.9920      2226
-weighted avg     0.9928    0.9928    0.9928      2226
+    accuracy                         0.9885      2267
+   macro avg     0.9855    0.9891    0.9873      2267
+weighted avg     0.9886    0.9885    0.9886      2267
 
-[PROMPT_ATTACK] threshold = 0.41
+[PROMPT_ATTACK] threshold = 0.61
               precision    recall  f1-score   support
 
-           0     1.0000    0.9946    0.9973      2052
-           1     0.9405    1.0000    0.9694       174
+           0     0.9962    0.9947    0.9954      2087
+           1     0.9399    0.9556    0.9477       180
 
-    accuracy                         0.9951      2226
-   macro avg     0.9703    0.9973    0.9833      2226
-weighted avg     0.9954    0.9951    0.9951      2226
+    accuracy                         0.9916      2267
+   macro avg     0.9680    0.9751    0.9716      2267
+weighted avg     0.9917    0.9916    0.9917      2267
 
-[SPAM] threshold = 0.95
+[SPAM] threshold = 0.8
               precision    recall  f1-score   support
 
-           0     0.9964    0.9974    0.9969      1922
-           1     0.9834    0.9770    0.9802       304
+           0     0.9985    0.9985    0.9985      1961
+           1     0.9902    0.9902    0.9902       306
 
-    accuracy                         0.9946      2226
-   macro avg     0.9899    0.9872    0.9885      2226
-weighted avg     0.9946    0.9946    0.9946      2226
+    accuracy                         0.9974      2267
+   macro avg     0.9943    0.9943    0.9943      2267
+weighted avg     0.9974    0.9974    0.9974      2267
 ```
 
 ---
 
 ## 上線流程（規則 → Transformer OvR → 語意比對）
 
-### test（2,226 筆）
+### test（2,267 筆）
 
 | 類別 | precision | recall | F1 | 筆數 |
 |---|---|---|---|---|
-| NORMAL | 0.9920 | 0.9970 | 0.9945 | 992 |
-| ABUSIVE | 0.9973 | 0.9868 | 0.9920 | 756 |
-| PROMPT_ATTACK | 0.9831 | 1.0000 | 0.9915 | 174 |
-| SPAM | 0.9967 | 0.9868 | 0.9917 | 304 |
-| **macro avg** | 0.9923 | 0.9926 | **0.9924** | 2226 |
+| NORMAL | 0.9950 | 0.9891 | 0.9921 | 1011 |
+| ABUSIVE | 0.9896 | 0.9922 | 0.9909 | 770 |
+| PROMPT_ATTACK | 0.9611 | 0.9611 | 0.9611 | 180 |
+| SPAM | 0.9934 | 0.9902 | 0.9918 | 306 |
+| **macro avg** | 0.9848 | 0.9832 | **0.9840** | 2267 |
 
-準確率 0.9924，UNCERTAIN 0.1%
+準確率 0.9881，UNCERTAIN 0.2%
 
 ### hard_eval（199 句）
 
 | 類別 | precision | recall | F1 | 筆數 |
 |---|---|---|---|---|
-| NORMAL | 0.9494 | 0.9494 | 0.9494 | 79 |
-| ABUSIVE | 1.0000 | 0.9200 | 0.9583 | 50 |
-| PROMPT_ATTACK | 0.9286 | 0.9750 | 0.9512 | 40 |
-| SPAM | 0.9667 | 0.9667 | 0.9667 | 30 |
-| **macro avg** | 0.9612 | 0.9528 | **0.9564** | 199 |
+| NORMAL | 0.9867 | 0.9367 | 0.9610 | 79 |
+| ABUSIVE | 0.9800 | 0.9800 | 0.9800 | 50 |
+| PROMPT_ATTACK | 0.9744 | 0.9500 | 0.9620 | 40 |
+| SPAM | 0.9677 | 1.0000 | 0.9836 | 30 |
+| **macro avg** | 0.9772 | 0.9667 | **0.9717** | 199 |
 
-準確率 0.9497，UNCERTAIN 1.0%
+準確率 0.9598，UNCERTAIN 2.0%
 
 | 真實 \ 預測 | NORMAL | ABUSIVE | PROMPT_ATTACK | SPAM | UNCERTAIN |
 |---|---|---|---|---|---|
-| NORMAL | 75 | 0 | 3 | 1 | 0 |
-| ABUSIVE | 4 | 46 | 0 | 0 | 0 |
-| PROMPT_ATTACK | 0 | 0 | 39 | 0 | 1 |
-| SPAM | 0 | 0 | 0 | 29 | 1 |
+| NORMAL | 74 | 1 | 1 | 0 | 3 |
+| ABUSIVE | 0 | 49 | 0 | 0 | 1 |
+| PROMPT_ATTACK | 1 | 0 | 38 | 1 | 0 |
+| SPAM | 0 | 0 | 0 | 30 | 0 |
 
-test 各階段判定筆數：ML 2171、RULE 46、SEMANTIC 6、UNCERTAIN 3
+### blind_eval（200 句，盲測集）
 
-hard_eval 各階段判定筆數：ML 184、RULE 10、SEMANTIC 3、UNCERTAIN 2
+| 類別 | precision | recall | F1 | 筆數 |
+|---|---|---|---|---|
+| NORMAL | 0.9865 | 0.9125 | 0.9481 | 80 |
+| ABUSIVE | 0.8750 | 0.9800 | 0.9245 | 50 |
+| PROMPT_ATTACK | 1.0000 | 0.9750 | 0.9873 | 40 |
+| SPAM | 0.9667 | 0.9667 | 0.9667 | 30 |
+| **macro avg** | 0.9570 | 0.9585 | **0.9566** | 200 |
+
+準確率 0.9500，UNCERTAIN 0.5%
+
+| 真實 \ 預測 | NORMAL | ABUSIVE | PROMPT_ATTACK | SPAM | UNCERTAIN |
+|---|---|---|---|---|---|
+| NORMAL | 73 | 6 | 0 | 0 | 1 |
+| ABUSIVE | 1 | 49 | 0 | 0 | 0 |
+| PROMPT_ATTACK | 0 | 0 | 39 | 1 | 0 |
+| SPAM | 0 | 1 | 0 | 29 | 0 |
+
+test 各階段判定筆數：ML 2210、RULE 45、SEMANTIC 7、UNCERTAIN 5
+
+hard_eval 各階段判定筆數：ML 181、RULE 10、UNCERTAIN 4、SEMANTIC 4
+
+blind_eval 各階段判定筆數：ML 192、RULE 5、SEMANTIC 2、UNCERTAIN 1
 
 ---
 
