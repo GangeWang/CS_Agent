@@ -252,3 +252,7 @@ SPAM = SPAM + _batch5.SPAM
 import curated_blind_eval as _blind  # noqa: E402  盲測集（不進訓練，不得照它的錯誤補樣本）
 
 BLIND_EVAL = _blind.BLIND_EVAL
+
+import curated_hard_val as _hard_val  # noqa: E402  困難驗證集（不進訓練，併進 val 挑 checkpoint / 選門檻）
+
+HARD_VAL = _hard_val.HARD_VAL
