@@ -220,7 +220,7 @@ pytest tests/          # 目前 51 個，全部通過
 | **上線流程**（規則 → OvR → 語意比對） | **0.988** | **0.982** | 2.0% | **0.954** | **0.955** | 0.5% |
 
 - 挑中的 epoch：Transformer 4選1 第 5 個（上一輪早停後只用第 1 個）；Transformer OvR 的 NORMAL / ABUSIVE / PROMPT_ATTACK / SPAM 是 1 / 5 / 4 / 4；BiLSTM 4選1 第 6 個（照舊用 val loss 會是第 4 個）。各 epoch 的 val macro-F1 見 `backend/classification/README.md` 與報告的 `selection` 欄位。
-- **盲測打平**：上線流程與 Transformer 4選1 都判錯 9 句。Transformer OvR 單獨判錯 17 句，其中 8 句是 UNCERTAIN（門檻變成 0.41 / 0.26 / 0.18 / 0.25，UNCERTAIN 率 1.5% → 5.0%）；判成別類的句子 OvR 與 4選1 各只有 2 句不同。上線流程把 UNCERTAIN 交給語意比對，補回大部分。
+- **盲測打平**：上線流程與 Transformer 4選1 都判錯 9 句。Transformer OvR 單獨判錯 17 句，其中 10 句是 UNCERTAIN（門檻變成 0.41 / 0.26 / 0.18 / 0.25，UNCERTAIN 率 1.5% → 5.0%），真的判成別類只有 7 句（4選1 是 9 句）。逐句比：OvR 比 4選1 多錯的 10 句裡 8 句是 UNCERTAIN、2 句判成別類；4選1 比 OvR 多錯 2 句。上線流程把 UNCERTAIN 交給語意比對，補回大部分。
 - 換 4選1 的利弊：推論 1 次 forward（OvR 4 次），但上線程式只支援 OvR，而且 4選1 沒有 UNCERTAIN，失去「沒把握 → 語意比對 / 保守回覆」的備援。
 - hard_eval 上線流程 0.972 → 0.982（判錯 8 → 6 句）。
 

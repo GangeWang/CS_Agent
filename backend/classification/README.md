@@ -21,7 +21,7 @@
 重點：
 
 - **改用 val macro-F1 挑 checkpoint 後，Transformer 4選1 恢復正常**：挑到第 5 個 epoch（上一輪早停後只用第 1 個 epoch），blind_eval 0.869 → **0.950**、hard_eval 0.875 → 0.968、test 0.969 → 0.982。
-- **OvR 與 4選1 在盲測打平**：上線流程 blind_eval 0.954（上一輪 0.957）、判錯 9 句；Transformer 4選1 0.950，同樣判錯 9 句。Transformer OvR 單獨看是 0.938、判錯 17 句，但其中 8 句是 UNCERTAIN（UNCERTAIN 率 1.5% → 5.0%）；真的判成別類的句子 OvR 與 4選1 各只有 2 句不同。上線流程會把 UNCERTAIN 交給語意比對，補回大部分。
+- **OvR 與 4選1 在盲測打平**：上線流程 blind_eval 0.954（上一輪 0.957）、判錯 9 句；Transformer 4選1 0.950，同樣判錯 9 句。Transformer OvR 單獨看是 0.938、判錯 17 句，但其中 10 句是 UNCERTAIN（UNCERTAIN 率 1.5% → 5.0%），真的判成別類只有 7 句（4選1 是 9 句）。逐句比：OvR 比 4選1 多錯的 10 句裡 8 句是 UNCERTAIN、2 句判成別類；4選1 比 OvR 多錯 2 句。上線流程會把 UNCERTAIN 交給語意比對，補回大部分。
 - **上線模型：目前仍是 Transformer OvR**（是否改用 4選1 待負責人決定）。
 - hard_eval：上線流程 0.972 → **0.982**（判錯 8 → 6 句）。
 - **val 已經接近飽和**：各模型 val macro-F1 多在 0.99 以上，相鄰 epoch 只差 1～4 句（val 907 句），挑 checkpoint 帶有雜訊。Transformer OvR 的 NORMAL 二元模型仍挑第 1 個 epoch（0.9967 對第 5 個 epoch 的 0.9955）。
