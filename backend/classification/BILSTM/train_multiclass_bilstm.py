@@ -36,7 +36,6 @@ DROPOUT = 0.3
 BATCH_SIZE = 64
 EPOCHS = 10
 LR = 1e-3
-PATIENCE = 3
 
 
 def main() -> None:
@@ -64,14 +63,14 @@ def main() -> None:
             "dropout": DROPOUT, "num_classes": len(le.classes_), "max_len": MAX_LEN, "pad_idx": vocab[B.PAD]}
     model = B.train_model(model, train_loader, val_loader, device,
                           C.balanced_class_weights(s.y_train, list(le.classes_)),
-                          EPOCHS, LR, PATIENCE, MODEL_PATH, meta)
+                          EPOCHS, LR, MODEL_PATH, meta)
 
     def predict(X):
         dummy = np.array([C.LABELS[0]] * len(X), dtype=object)
         probs = B.predict_proba(model, loader(X, dummy), device)
         return le.inverse_transform(probs.argmax(axis=1))
 
-    results = {"method": METHOD,
+    results = {"method": METHOD, "selection": model.selection,
                "test": C.evaluate_split(s.X_test, s.y_test, predict(s.X_test), f"{METHOD} / test")}
     for name, (X_e, y_e) in evals.items():
         results[name] = C.evaluate_split(X_e, y_e, predict(X_e), f"{METHOD} / {name}")

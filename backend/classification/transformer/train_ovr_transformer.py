@@ -16,8 +16,7 @@ from typing import Dict
 
 import numpy as np
 from sklearn.metrics import classification_report
-from transformers import (AutoModelForSequenceClassification, AutoTokenizer, DataCollatorWithPadding,
-                          EarlyStoppingCallback)
+from transformers import (AutoModelForSequenceClassification, AutoTokenizer, DataCollatorWithPadding)
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
@@ -38,6 +37,7 @@ def main() -> None:
 
     thresholds: Dict[str, float] = {}
     binary_reports: Dict[str, str] = {}
+    selection: Dict[str, dict] = {}
     test_probs = []
     eval_probs: Dict[str, list] = {name: [] for name in evals}
 
@@ -54,10 +54,11 @@ def main() -> None:
             train_dataset=H.TextDataset(s.X_train, yb["train"], tokenizer),
             eval_dataset=H.TextDataset(s.X_val, yb["val"], tokenizer),
             data_collator=DataCollatorWithPadding(tokenizer=tokenizer),
-            callbacks=[EarlyStoppingCallback(early_stopping_patience=H.PATIENCE)],
+            compute_metrics=H.compute_metrics,
             class_weights=C.balanced_class_weights(yb["train"], [0, 1]),
         )
         trainer.train()
+        selection[lb] = H.selection_summary(trainer)
 
         t = C.find_best_threshold(yb["val"], H.predict_proba(trainer, s.X_val, tokenizer)[:, 1], lb)
         thresholds[lb] = t
@@ -77,6 +78,7 @@ def main() -> None:
         "method": METHOD,
         "thresholds": thresholds,
         "binary_reports": binary_reports,
+        "selection": selection,
         "test": C.evaluate_split(s.X_test, s.y_test, C.ovr_decide(np.column_stack(test_probs), thresholds),
                                  f"{METHOD} / test (combined decision)"),
     }

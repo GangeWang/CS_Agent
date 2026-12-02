@@ -19,7 +19,7 @@ from typing import Dict, Iterable, List, Sequence
 
 import numpy as np
 import pandas as pd
-from sklearn.metrics import classification_report, confusion_matrix, precision_recall_fscore_support
+from sklearn.metrics import classification_report, confusion_matrix, f1_score, precision_recall_fscore_support
 from sklearn.model_selection import train_test_split
 
 ROOT = Path(__file__).resolve().parent  # backend/classification
@@ -132,6 +132,15 @@ def balanced_class_weights(y: Sequence[str], classes: Sequence[str]) -> np.ndarr
 
 # ---------------------------------------------------------------- thresholds / decision
 THRESHOLD_GRID = np.round(np.arange(0.05, 0.951, 0.01), 2)
+
+
+def macro_f1(y_true, y_pred) -> float:
+    """挑模型（checkpoint / early stopping）用的 val 指標，Transformer 與 BiLSTM 共用。
+
+    2026-11-29 起不再用 val loss 挑：第五批重訓時 val loss 在第 1 個 epoch 最低（之後模型變得過度自信，
+    loss 上升但分類不一定變差），結果 Transformer 4選1 與三個 OvR 二元模型都載回只訓練 1 個 epoch 的權重。
+    """
+    return float(f1_score(np.asarray(y_true), np.asarray(y_pred), average="macro", zero_division=0))
 
 
 def find_best_threshold(y_true_bin: Iterable[int], y_prob: Iterable[float], label: str = "") -> float:

@@ -75,3 +75,21 @@ def test_blind_eval_csv_matches_source():
 
     X_blind, y_blind = C.load_eval_sets()["blind_eval"]
     assert list(zip(X_blind, y_blind)) == [(t, lb) for t, lb in curated_blind_eval.BLIND_EVAL]
+
+
+def test_macro_f1_is_the_selection_metric():
+    assert C.macro_f1([0, 1, 1, 0], [0, 1, 1, 0]) == 1.0
+    assert abs(C.macro_f1(["A", "A", "B", "B"], ["A", "B", "B", "B"]) - (2 / 3 + 0.8) / 2) < 1e-9
+
+
+def test_no_early_stopping_and_selection_by_val_macro_f1():
+    """負責人決定（2026-12-02）：不早停、保留 checkpoint、用 val macro-F1 挑模型。"""
+    root = C.ROOT
+    hf = (root / "transformer" / "hf_lib.py").read_text(encoding="utf-8")
+    assert 'metric_for_best_model="eval_macro_f1"' in hf and "greater_is_better=True" in hf
+    for f in ["transformer/train_multiclass_transformer.py", "transformer/train_ovr_transformer.py",
+              "BILSTM/train_multiclass_bilstm.py", "BILSTM/train_ovr_bilstm.py", "BILSTM/bilstm_lib.py"]:
+        src = (root / f).read_text(encoding="utf-8")
+        assert "EarlyStopping" not in src and "patience" not in src.lower(), f
+    for f in ["transformer/train_multiclass_transformer.py", "transformer/train_ovr_transformer.py"]:
+        assert "compute_metrics=H.compute_metrics" in (root / f).read_text(encoding="utf-8"), f
