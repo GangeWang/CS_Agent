@@ -92,13 +92,21 @@ def predict_proba(model: nn.Module, loader: DataLoader, device) -> np.ndarray:
 
 
 def train_model(model: nn.Module, train_loader: DataLoader, val_loader: DataLoader, device, class_weights,
-                epochs: int, lr: float, patience: int, ckpt_path: Path, ckpt_meta: dict) -> nn.Module:
-    """以 val loss 做 early stopping，保存最佳權重並載回。"""
+                epochs: int, lr: float, ckpt_path: Path, ckpt_meta: dict) -> nn.Module:
+    """跑完全部 epoch（不早停），每個 epoch 在 val 上算 macro-F1，保存並載回最高的那個（同分取 val loss 較低者）。
+
+    2026-12-02 起不再早停、也不再用 val loss 挑（與 Transformer 一致，理由見 common.macro_f1）。
+    只看 val；hard_eval / blind_eval 不參與挑選。
+    最後挑中的 epoch 記在 model.selection（訓練腳本寫進報告）。
+    """
+    from sklearn.metrics import f1_score
+
     w = torch.tensor(class_weights, dtype=torch.float, device=device) if class_weights is not None else None
     criterion = nn.CrossEntropyLoss(weight=w)
     eval_criterion = nn.CrossEntropyLoss(weight=w)
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)
-    best, bad = float("inf"), 0
+    best = (-1.0, float("inf"))
+    history = []
     ckpt_path.parent.mkdir(parents=True, exist_ok=True)
 
     for epoch in range(1, epochs + 1):
@@ -115,21 +123,26 @@ def train_model(model: nn.Module, train_loader: DataLoader, val_loader: DataLoad
 
         model.eval()
         vtotal = 0.0
+        preds, golds = [], []
         with torch.no_grad():
             for x, lengths, y in val_loader:
                 x, y = x.to(device), y.to(device)
-                vtotal += eval_criterion(model(x, lengths), y).item() * x.size(0)
+                logits = model(x, lengths)
+                vtotal += eval_criterion(logits, y).item() * x.size(0)
+                preds.append(logits.argmax(dim=1).cpu().numpy())
+                golds.append(y.cpu().numpy())
         val_loss = vtotal / len(val_loader.dataset)
-        print(f"Epoch [{epoch}/{epochs}] train_loss={train_loss:.4f} val_loss={val_loss:.4f}")
+        val_f1 = float(f1_score(np.concatenate(golds), np.concatenate(preds), average="macro", zero_division=0))
+        history.append({"epoch": epoch, "val_loss": round(val_loss, 5), "val_macro_f1": round(val_f1, 5)})
+        print(f"Epoch [{epoch}/{epochs}] train_loss={train_loss:.4f} val_loss={val_loss:.4f} val_macro_f1={val_f1:.4f}")
 
-        if val_loss < best:
-            best, bad = val_loss, 0
+        if (val_f1, -val_loss) > (best[0], -best[1]):
+            best = (val_f1, val_loss)
             torch.save({"model_state_dict": model.state_dict(), "packed_sequence": True, **ckpt_meta}, ckpt_path)
-        else:
-            bad += 1
-            if bad >= patience:
-                print(f"Early stopping at epoch {epoch}")
-                break
 
     model.load_state_dict(torch.load(ckpt_path, map_location=device)["model_state_dict"])
+    best_epoch = max(history, key=lambda h: (h["val_macro_f1"], -h["val_loss"]))["epoch"]
+    print(f"[selection] best epoch {best_epoch} (val macro-F1 {best[0]:.4f})")
+    model.selection = {"metric": "val macro-F1", "epochs": history, "best_epoch": best_epoch,
+                       "best_val_macro_f1": round(best[0], 5)}
     return model

@@ -12,8 +12,7 @@ from pathlib import Path
 
 import joblib
 from sklearn.preprocessing import LabelEncoder
-from transformers import (AutoModelForSequenceClassification, AutoTokenizer, DataCollatorWithPadding,
-                          EarlyStoppingCallback)
+from transformers import (AutoModelForSequenceClassification, AutoTokenizer, DataCollatorWithPadding)
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
@@ -41,15 +40,16 @@ def main() -> None:
         train_dataset=H.TextDataset(s.X_train, le.transform(s.y_train), tokenizer),
         eval_dataset=H.TextDataset(s.X_val, le.transform(s.y_val), tokenizer),
         data_collator=DataCollatorWithPadding(tokenizer=tokenizer),
-        callbacks=[EarlyStoppingCallback(early_stopping_patience=H.PATIENCE)],
+        compute_metrics=H.compute_metrics,
         class_weights=C.balanced_class_weights(s.y_train, list(le.classes_)),
     )
     trainer.train()
+    selection = H.selection_summary(trainer)
 
     def predict(X):
         return le.inverse_transform(H.predict_proba(trainer, X, tokenizer).argmax(axis=1))
 
-    results = {"method": METHOD,
+    results = {"method": METHOD, "selection": selection,
                "test": C.evaluate_split(s.X_test, s.y_test, predict(s.X_test), f"{METHOD} / test")}
     for name, (X_e, y_e) in evals.items():
         results[name] = C.evaluate_split(X_e, y_e, predict(X_e), f"{METHOD} / {name}")

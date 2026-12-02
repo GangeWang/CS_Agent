@@ -21,7 +21,7 @@
 重點：
 
 - **依盲測集維持 OvR 上線**：上線流程 blind_eval **0.957**（第五批加入前、上一版上線模型是 0.917），Transformer OvR 0.951，Transformer 4選1 0.869。hard_eval 0.956 → 0.972（判錯 10 → 8 句）。
-- **這輪的 Transformer 4選1 不是公平的對照**：val loss 在第 1 個 epoch 最低，第 3 個 epoch 早停後載回第 1 個 epoch 的權重（上一輪 5 個 epoch 都跑完），test 也從 0.987 掉到 0.969。Transformer OvR 的 NORMAL / ABUSIVE / PROMPT_ATTACK 三個二元模型也停在第 1 個 epoch，只是分數仍然最好。之後挑模型改用 val macro-F1（HANDOFF.md 第 4 節第 13 點）。
+- **這輪的 Transformer 4選1 不是公平的對照**：val loss 在第 1 個 epoch 最低，第 3 個 epoch 早停後載回第 1 個 epoch 的權重（上一輪 5 個 epoch 都跑完），test 也從 0.987 掉到 0.969。Transformer OvR 的 NORMAL / ABUSIVE / PROMPT_ATTACK 三個二元模型也停在第 1 個 epoch，只是分數仍然最好。2026-12-02 已改成不早停、依 val macro-F1 挑 checkpoint（見下方「訓練與評估」），需要重訓才會反映在分數上。
 - 第五批補的兩類弱點有改善：英文、沒有髒話的情緒抱怨，上線流程在 blind_eval 只錯 1 句（上一版 Transformer OvR 錯 8 句）；hard_eval 的「AI 客服會記得我嗎」「轉貼假業務 / 中獎簡訊來確認」都判對了。
 - **錯誤型態換了方向**：上線流程 blind_eval 錯 10 句，其中 6 句是語氣平穩的 NORMAL 被判 ABUSIVE（「App 一直卡在載入畫面，我已經重新安裝過了」「Do you ship to Kinmen?」「Thanks a lot, that was really helpful!」）。上線的後果是平穩的客人收到偏安撫的語氣，比漏掉情緒輕微，但要留意是否矯枉過正。
 - test 分數比上一輪略降（上線流程 0.992 → 0.984）：共用切分把部分第五批樣本分進 test，而且 Transformer 只訓練了 1 個 epoch。
@@ -615,10 +615,14 @@ JailBreakV_28K.csv ──→ extracted_prompt_attack.csv ─step04 去重→ ded
 六支腳本共用 `common.py`：同一份資料（`data_set/train_full_dataset_v2.csv`）、同一個切分（train 72% / val 8% / test 20%，seed 42，近重複已去除）、
 同一套評估，輸出路徑固定（不受執行目錄影響）。每支腳本都會：
 
-1. 在 **val** 上選門檻（OvR；F1 平台取中位數，平台過寬會印 `[WARN]`）
-2. 在 **test** 上報告；OvR 以上線決策規則（過門檻取最高、都沒過 → UNCERTAIN）組合成 4 類結果，與 4選1 可直接比較
-3. 在 **`data_set/hard_eval.csv`**（困難樣本，不進訓練）上報告並列出錯誤樣本
-4. 寫入 `reports/<method>.json`
+1. **選型（挑 checkpoint）只看 val macro-F1**（2026-12-02 起）：Transformer 和 BiLSTM 都**不早停**，EPOCHS 全部跑完、每個 epoch 存 checkpoint，
+   最後載回 val macro-F1 最高的那個（同分取較早的 epoch；BiLSTM 同分取 val loss 較低者）。每個 epoch 的 val loss / macro-F1 和挑中的 epoch 寫在報告的 `selection` 欄位。
+   以前用 val loss 早停並挑模型，第五批重訓時 val loss 在第 1 個 epoch 最低，4選1 和三個 OvR 二元模型都只用到 1 個 epoch 的權重。
+2. 在 **val** 上選門檻（OvR；F1 平台取中位數，平台過寬會印 `[WARN]`）
+3. 在 **test** 上報告；OvR 以上線決策規則（過門檻取最高、都沒過 → UNCERTAIN）組合成 4 類結果，與 4選1 可直接比較
+4. 在 **`data_set/hard_eval.csv`**（困難樣本）和 **`data_set/blind_eval.csv`**（盲測集）上報告並列出錯誤樣本。
+   **這兩份只在模型挑好之後評估，不參與挑 checkpoint、選門檻或任何調整，盲測集也不得拿來補樣本，以維持獨立性。**
+5. 寫入 `reports/<method>.json`
 
 ```powershell
 .\run_all_training.ps1                       # 六種方法 + 重建語意庫 + 上線流程評估 + 比較表（-SkipTest：評估只跑 hard_eval）

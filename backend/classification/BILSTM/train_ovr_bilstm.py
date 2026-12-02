@@ -35,7 +35,6 @@ DROPOUT = 0.3
 BATCH_SIZE = 64
 EPOCHS = 10
 LR = 1e-3
-PATIENCE = 3
 
 
 def main() -> None:
@@ -57,6 +56,7 @@ def main() -> None:
 
     thresholds: Dict[str, float] = {}
     binary_reports: Dict[str, str] = {}
+    selection: Dict[str, dict] = {}
     test_probs = []
     eval_probs: Dict[str, list] = {name: [] for name in evals}
 
@@ -71,8 +71,9 @@ def main() -> None:
                 "pad_idx": vocab[B.PAD]}
         ckpt = OUT_DIR / lb.lower() / f"{lb.lower()}_bilstm.pt"
         model = B.train_model(model, loader(s.X_train, yb["train"], True), loader(s.X_val, yb["val"]), device,
-                              C.balanced_class_weights(yb["train"], [0, 1]), EPOCHS, LR, PATIENCE, ckpt, meta)
+                              C.balanced_class_weights(yb["train"], [0, 1]), EPOCHS, LR, ckpt, meta)
 
+        selection[lb] = model.selection
         t = C.find_best_threshold(yb["val"], B.predict_proba(model, loader(s.X_val, yb["val"]), device)[:, 1], lb)
         thresholds[lb] = t
         p_test = B.predict_proba(model, loader(s.X_test, yb["test"]), device)[:, 1]
@@ -89,6 +90,7 @@ def main() -> None:
         "method": METHOD,
         "thresholds": thresholds,
         "binary_reports": binary_reports,
+        "selection": selection,
         "test": C.evaluate_split(s.X_test, s.y_test, C.ovr_decide(np.column_stack(test_probs), thresholds),
                                  f"{METHOD} / test (combined decision)"),
     }

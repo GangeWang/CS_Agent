@@ -162,7 +162,10 @@ curl -N http://127.0.0.1:10000/api/stream -H 'Content-Type: application/json' \
 10. 第 8 節剩下的技術債：只剩 6，等資料庫。
 11. **換成自己的 FAQ**：`backend/app/data/rag_db.json` 混了聯通電信 FAQ（約 16 筆）和手機服務中心 FAQ，還有幾筆像「已為您轉接主管，請稍後」這種會讓模型宣稱做了它其實做不到的動作的答案。換成實際要服務的產業的 FAQ 後，把 `backend/tools/rag_eval_queries.csv` 換成對應的問法，跑 `python tools/eval_rag.py` 決定 `RAG_MIN_SCORE`。
 12. **RAG 改用語意向量（可選）**：guardrail 已經載入 `paraphrase-multilingual-MiniLM-L12-v2`，可以拿來做 FAQ 檢索，能處理「被偷了」對「被盜」這種用詞完全不同的問法。sandbox 連不到 HuggingFace，沒辦法實測門檻，所以這輪先用字詞比對。
-13. **Transformer 早停挑模型改用 val macro-F1**：`transformer/hf_lib.py` 用 `metric_for_best_model="eval_loss"` + `load_best_model_at_end`。第五批重訓時 4選1 和 OvR 的 NORMAL / ABUSIVE / PROMPT_ATTACK 三個二元模型，val loss 都在第 1 個 epoch 最低（之後模型變得過度自信，loss 上升但準確率不一定下降），結果第 3 個 epoch 早停、載回第 1 個 epoch 的權重。4選1 因此 test 0.987 → 0.969、hard_eval 0.984 → 0.875。改成依 val macro-F1 挑（OvR 二元模型用 F1）比較穩，改完要再重訓一次。
+13. ~~Transformer 早停挑模型改用 val macro-F1~~（2026-12-02 已改，負責人決定）：Transformer 與 BiLSTM 都**拿掉早停**，EPOCHS 全部跑完、每個 epoch 存 checkpoint，最後載回 **val macro-F1** 最高的那個（OvR 二元模型用二元任務的 macro-F1）。報告的 `selection` 欄位記錄每個 epoch 的 val loss / macro-F1 和挑中的 epoch。
+    原因：以前用 val loss 早停並挑模型，第五批重訓時 4選1 和 OvR 的 NORMAL / ABUSIVE / PROMPT_ATTACK 三個二元模型 val loss 都在第 1 個 epoch 最低（之後過度自信，loss 上升但分類不一定變差），第 3 個 epoch 早停、載回第 1 個 epoch 的權重，4選1 test 0.987 → 0.969、hard_eval 0.984 → 0.875。
+    **挑 checkpoint 和選門檻都只看 val；hard_eval 與 blind_eval 只在挑完之後評估，維持獨立。**
+    **下一步：負責人重訓一次**（`.\run_all_training.ps1`），再用 blind_eval 比一次 OvR 與 4選1。Transformer 會多跑完 5 個 epoch，時間大約是上一輪的 1.5～2 倍；每個模型的 `checkpoints\` 最多留 2 個（最佳 + 最新，只存權重約 400MB），已在 .gitignore。
 
 ---
 
