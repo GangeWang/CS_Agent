@@ -14,7 +14,7 @@
 針對這些情境手寫了第四批 373 句樣本（`curated_seed_targeted.py`），v2 變成 11,128 筆，重訓後上線流程 hard_eval 0.918 → 0.956，模型已 commit（PR #43）。
 2026-11-28：第四批重訓後 Transformer 4選1 在 hard_eval 領先 OvR（原因見第 6 節），負責人決定維持 OvR、先補第五批 205 句樣本（`curated_seed_batch5.py`，v2 = 11,331 筆），並新增 200 句盲測集 `blind_eval`。
 2026-11-29 第五批重訓完：**上線流程 blind_eval 0.957**（上線中的舊模型是 0.917），依盲測集**維持 OvR 上線**（第 6 節）。新 OvR 模型等負責人 commit（第 4 節第 5 點）。
-2026-12-02 改成不早停、依 val macro-F1 挑 checkpoint 後重訓：Transformer 4選1 回到正常（blind_eval 0.869 → 0.950），**上線流程 0.954 與 4選1 0.950 打平（都判錯 9 句）**，是否改用 4選1 待負責人決定（第 6 節）。之後新增 301 句困難驗證集 hard_val 併進 val 來挑 checkpoint 與選門檻（第 4 節第 14 點），等負責人再重訓一次再比。
+2026-12-02 改成不早停、依 val macro-F1 挑 checkpoint 後重訓：Transformer 4選1 回到正常（blind_eval 0.869 → 0.950），**上線流程 0.954 與 4選1 0.950 打平（都判錯 9 句）**，是否改用 4選1 待負責人決定（第 6 節）。之後新增 301 句困難驗證集 hard_val 併進 val 來挑 checkpoint 與選門檻（第 4 節第 14 點），當晚重訓：**上線流程 blind_eval 0.959、hard_eval 0.986，是目前最好**；Transformer OvR 0.950 與 4選1 0.950 打平，建議維持 OvR（負責人決定中）。新模型等負責人 commit（第 4 節第 5 點）。
 另外上線的 `ws.py` 改成：模型沒把握（UNCERTAIN）時用保守回覆，不再當一般詢問放行（第 3.1 節）。
 第二輪修完了架構技術債 5、7～14（第 3.4 節）：async 串流、上下文跟著推理服務的 n_ctx 走、`ws_chat` 拆開、RAG 誤命中從 52/199 降到 3/199、前端狀態列改成情緒/安撫並拿掉姓名電話、GitHub Actions CI、刪除死碼與可重新產生的資料檔、目錄改名。只剩 6（等資料庫）。
 
@@ -153,12 +153,12 @@ curl -N http://127.0.0.1:10000/api/stream -H 'Content-Type: application/json' \
 3. ~~用加入第三批樣本的 v2 再重訓一次~~、~~在擴充到 199 句的 hard_eval 上建立新基準~~（2026-11-26 都已完成，結果見第 6 節）。
 4. ~~用加入第四批樣本的 v2 再重訓一次~~（2026-11-26 已完成，模型在 PR #43）。
    ~~用加入第五批樣本的 v2（11,331 筆）再重訓一次~~（2026-11-29 已完成，結果見第 6 節；依 blind_eval 維持 OvR）。
-5. **把 2026-12-02 重訓的模型和語意庫 commit 進倉庫**（Git LFS），上線環境才會拿到新模型（取代第五批那次；那次的 4選1 只訓練了 1 個 epoch，這次已正常，可一併 commit）。上線只需要：`backend/classification/transformer/backend_ml_ovr_transformer_models_clean/`、`backend/semantic_models/`，另外建議一併 commit `backend/classification/reports/` 留存成績。checkpoints 已在 .gitignore。
+5. **把 2026-12-02 晚（hard_val 選型）重訓的模型和語意庫 commit 進倉庫**（Git LFS），上線環境才會拿到新模型（取代第五批那次；那次的 4選1 只訓練了 1 個 epoch，這次已正常，可一併 commit）。上線只需要：`backend/classification/transformer/backend_ml_ovr_transformer_models_clean/`、`backend/semantic_models/`，另外建議一併 commit `backend/classification/reports/` 留存成績。checkpoints 已在 .gitignore。
 6. ~~建立一份新的盲測集~~（2026-11-28）：`data_pipeline/curated_blind_eval.py` → `data_set/blind_eval.csv`，200 句（NORMAL 80 / ABUSIVE 50 / PROMPT_ATTACK 40 / SPAM 30）。
    step09 保證它和訓練集、hard_eval 都不重疊（測試也會檢查）。**不要照它的錯誤補訓練樣本**；照它補過就要另寫一份新的。
    限制：仍是 Claude 寫的，句型和訓練樣本接近，會高估真實表現；等資料庫建好，最好從真實客服對話抽樣標註一份取代。
 7. **長度捷徑**：30 字以上的訊息裡，NORMAL 只佔 14%（350 / 2,552）。199 句 hard_eval 出現了反方向的捷徑：不帶髒話的長篇抱怨（冰箱延期那句）被判成 NORMAL，因為以前的長句 ABUSIVE 幾乎都帶髒話。第四批補了 36 句長篇抱怨。**暫時不下採樣短模板 NORMAL**，等第 4 點重訓後再看。
-8. **OvR 與 4選1**：上線維持 OvR（負責人決定；2026-11-29 第五批重訓後依 blind_eval 確定維持 OvR：上線流程 0.957、OvR 0.951、4選1 0.869，但那輪 4選1 只訓練了 1 個 epoch）。**2026-12-02 修好第 13 點後重比：上線流程 0.954、Transformer 4選1 0.950，都判錯 9 句，打平；Transformer OvR 單獨 0.938，多出的錯誤幾乎都是 UNCERTAIN。是否改用 4選1 待負責人決定。**第四批重訓後 hard_eval 4選1 0.984、OvR 0.949，差距的原因見第 6 節「第四批重訓後：為什麼 4選1 在 hard_eval 領先」。以前的紀錄：199 句 hard_eval 上 Transformer 4選1 是 0.927、OvR 是 0.913、上線流程是 0.918，差距約 3 句；而同一份資料重訓兩次，Transformer 4選1 的 test 就從 0.986 變成 0.995，差距在訓練隨機性的範圍內。第四批重訓後再比一次；4選1 的好處是推論只要 1 次 forward（OvR 要 4 次），但上線程式目前只支援 OvR。
+8. **OvR 與 4選1**：上線維持 OvR（負責人決定；2026-11-29 第五批重訓後依 blind_eval 確定維持 OvR：上線流程 0.957、OvR 0.951、4選1 0.869，但那輪 4選1 只訓練了 1 個 epoch）。**2026-12-02 修好第 13 點後重比：上線流程 0.954、Transformer 4選1 0.950，都判錯 9 句，打平；Transformer OvR 單獨 0.938，多出的錯誤幾乎都是 UNCERTAIN。是否改用 4選1 待負責人決定。** **加入 hard_val 選型後再比（2026-12-02 晚）：上線流程 0.959（判錯 8 句）、Transformer OvR 0.950（判錯 13 句，8 句是 UNCERTAIN，判成別類只有 5 句）、4選1 0.950（判錯 9 句，全是判成別類）→ 建議維持 OvR。**第四批重訓後 hard_eval 4選1 0.984、OvR 0.949，差距的原因見第 6 節「第四批重訓後：為什麼 4選1 在 hard_eval 領先」。以前的紀錄：199 句 hard_eval 上 Transformer 4選1 是 0.927、OvR 是 0.913、上線流程是 0.918，差距約 3 句；而同一份資料重訓兩次，Transformer 4選1 的 test 就從 0.986 變成 0.995，差距在訓練隨機性的範圍內。第四批重訓後再比一次；4選1 的好處是推論只要 1 次 forward（OvR 要 4 次），但上線程式目前只支援 OvR。
 9. **A/B 測試預訓練模型**：`ckiplab/bert-base-chinese`（繁體中文語料預訓練）對上現在的 `hfl/chinese-roberta-wwm-ext`。現有模型已經很好，優先度低。
 10. 第 8 節剩下的技術債：只剩 6，等資料庫。
 11. **換成自己的 FAQ**：`backend/app/data/rag_db.json` 混了聯通電信 FAQ（約 16 筆）和手機服務中心 FAQ，還有幾筆像「已為您轉接主管，請稍後」這種會讓模型宣稱做了它其實做不到的動作的答案。換成實際要服務的產業的 FAQ 後，把 `backend/tools/rag_eval_queries.csv` 換成對應的問法，跑 `python tools/eval_rag.py` 決定 `RAG_MIN_SCORE`。
@@ -172,7 +172,7 @@ curl -N http://127.0.0.1:10000/api/stream -H 'Content-Type: application/json' \
     `common.split_dataset` 會把它併進 val，所以六支腳本挑 checkpoint 與選 OvR 門檻都看「val 907 + hard_val 301」；train / test 不變（step09 確認訓練集沒有和它重疊的列，v2 仍是 11,331 筆）。
     它和訓練集、hard_eval、blind_eval 都不重疊（step09 + 測試檢查）。**不是照 blind_eval 的錯誤寫的，也不得照 blind_eval 改寫**；它參與選型，分數不是獨立指標。
     sandbox 只跑得動 TF-IDF OvR：門檻從 0.39 / 0.60 / 0.48 / 0.43 變成 0.28 / 0.63 / 0.59 / 0.41，hard_eval 0.857 → 0.863、blind_eval 0.826 → 0.844（僅供確認流程，不拿來調整）。
-    **下一步：負責人重訓一次**（`.\run_all_training.ps1`），再用 blind_eval 比 OvR 與 4選1；決策卡上「是否換 4選1」等這次結果再定。
+    2026-12-02 晚已重訓（第 6 節）：選型 macro-F1 有鑑別力了（Transformer 4選1 各 epoch 0.918～0.952，原本 0.987～0.990），Transformer OvR 的 NORMAL 改挑第 4 個 epoch，上線流程 blind_eval 0.954 → 0.959。
 
 ---
 
@@ -211,6 +211,23 @@ pytest tests/          # 目前 51 個，全部通過
 ## 6. v2 重訓結果（2026-11-26）
 
 負責人在自己的 GPU 機器上用 `run_all_training.ps1` 跑完六種方法、重建語意庫和端到端評估，資料是完整的 v2 和共用切分。前兩次重訓的 hard_eval 是擴充前的 47 句版本（一筆約 2%，只能看方向）；第三次重訓改用 199 句版本，**兩者的分數不能直接比較**。
+
+### 加入困難驗證集 hard_val 選型後重訓（2026-12-02 晚，資料同第五批，選型集 = val 907 + hard_val 301）
+
+| 方法 | test macro-F1 | hard_eval macro-F1 | hard UNCERTAIN | **blind_eval macro-F1** | blind 準確率 | blind UNCERTAIN |
+|---|---|---|---|---|---|---|
+| TF-IDF + LR 4選1 | 0.966 | 0.857 | — | 0.847 | 0.850 | — |
+| TF-IDF + LR OvR | 0.962 | 0.861 | 4.5% | 0.853 | 0.835 | 6.5% |
+| BiLSTM 4選1 | 0.939 | 0.827 | — | 0.825 | 0.845 | — |
+| BiLSTM OvR | 0.946 | 0.852 | 8.0% | 0.861 | 0.840 | 9.5% |
+| Transformer 4選1 | 0.982 | 0.968 | — | 0.950 | 0.955 | — |
+| Transformer OvR | 0.987 | 0.982 | 1.5% | 0.950 | 0.935 | 4.0% |
+| **上線流程**（規則 → OvR → 語意比對） | **0.989** | **0.986** | 1.0% | **0.959** | **0.960** | 0.5% |
+
+- **上線流程目前最好**：blind_eval 判錯 9 → 8 句、hard_eval 判錯 6 → 4 句。建議維持 OvR 上線（負責人決定中）。
+- Transformer OvR 挑中的 epoch：NORMAL / ABUSIVE / PROMPT_ATTACK / SPAM = 4 / 5 / 5 / 3（只用原本 val 時是 1 / 5 / 4 / 4）；門檻 0.56 / 0.17 / 0.59 / 0.83。Transformer 4選1 仍挑第 5 個 epoch，分數不變。
+- 選型 macro-F1 有鑑別力了：Transformer 4選1 各 epoch 0.918～0.952（只用原本 val 時 0.987～0.990）。沒有門檻平台過寬的警告。
+- 上線流程仍錯的盲測句：平穩的「OK 我試試看，有問題再來問你們 🙏」「Do you ship to Kinmen?」「What's the warranty period for the wireless earbuds?」判成 ABUSIVE；「Why should I keep paying for internet that never works?」判成 NORMAL 等。**不要照它們補樣本**。
 
 ### 不早停、依 val macro-F1 挑 checkpoint 後重訓（2026-12-02，資料同第五批）
 
