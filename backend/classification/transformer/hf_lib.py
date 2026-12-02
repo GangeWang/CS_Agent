@@ -13,6 +13,7 @@
 第五批重訓時 val loss 在第 1 個 epoch 最低，4選1 與三個 OvR 二元模型都只用到 1 個 epoch 的權重）。
 OvR 二元模型的 macro-F1 以 argmax（0.5）計算；上線門檻仍在挑好 checkpoint 後另外於 val 上選。
 挑模型、選門檻都只看 val；hard_eval / blind_eval 只在挑完之後評估，維持獨立。
+這裡的 val 由 common.split_dataset 併入 data_set/hard_val.csv（2026-12-02，原本的 val 太容易、挑選太鈍）。
 """
 from __future__ import annotations
 

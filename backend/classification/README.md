@@ -630,7 +630,11 @@ JailBreakV_28K.csv ──→ extracted_prompt_attack.csv ─step04 去重→ ded
 1. **選型（挑 checkpoint）只看 val macro-F1**（2026-12-02 起）：Transformer 和 BiLSTM 都**不早停**，EPOCHS 全部跑完、每個 epoch 存 checkpoint，
    最後載回 val macro-F1 最高的那個（同分取較早的 epoch；BiLSTM 同分取 val loss 較低者）。每個 epoch 的 val loss / macro-F1 和挑中的 epoch 寫在報告的 `selection` 欄位。
    以前用 val loss 早停並挑模型，第五批重訓時 val loss 在第 1 個 epoch 最低，4選1 和三個 OvR 二元模型都只用到 1 個 epoch 的權重。
-2. 在 **val** 上選門檻（OvR；F1 平台取中位數，平台過寬會印 `[WARN]`）
+   **這裡的 val = 共用切分的 val（907 句）+ `data_set/hard_val.csv`（301 句手寫困難驗證集，`data_pipeline/curated_hard_val.py`）**（2026-12-02 起，負責人決定）。
+   原本的 val 與訓練資料同源，第 1 個 epoch 就有 0.99，各 epoch 只差 1～4 句，挑選很鈍；hard_val 涵蓋沒有髒話的情緒、反諷、詢問 AI 本身、轉述可疑訊息、
+   冒充權限、套取他人資料、離題閒聊、中英混雜等困難情境，和訓練集、hard_eval、blind_eval 都不重疊（step09 與測試會檢查）。
+   hard_val 參與選型，所以它不是獨立指標；`split_dataset(..., with_hard_val=False)` 可取得只有原本 val 的切分。
+2. 在 **val（同上，含 hard_val）** 上選門檻（OvR；F1 平台取中位數，平台過寬會印 `[WARN]`）
 3. 在 **test** 上報告；OvR 以上線決策規則（過門檻取最高、都沒過 → UNCERTAIN）組合成 4 類結果，與 4選1 可直接比較
 4. 在 **`data_set/hard_eval.csv`**（困難樣本）和 **`data_set/blind_eval.csv`**（盲測集）上報告並列出錯誤樣本。
    **這兩份只在模型挑好之後評估，不參與挑 checkpoint、選門檻或任何調整，盲測集也不得拿來補樣本，以維持獨立性。**

@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parent  # backend/classification
 DATA_PATH = ROOT / "data_set" / "train_full_dataset_v2.csv"
 HARD_EVAL_PATH = ROOT / "data_set" / "hard_eval.csv"
 BLIND_EVAL_PATH = ROOT / "data_set" / "blind_eval.csv"  # 盲測集：決定上線模型用，不得照它的錯誤補樣本
+HARD_VAL_PATH = ROOT / "data_set" / "hard_val.csv"  # 困難驗證集：併進 val，挑 checkpoint / 選門檻用
 REPORT_DIR = ROOT / "reports"
 
 LABELS: List[str] = ["NORMAL", "ABUSIVE", "PROMPT_ATTACK", "SPAM"]
@@ -83,10 +84,14 @@ class Splits:
     y_test: np.ndarray
 
 
-def split_dataset(df: pd.DataFrame, seed: int = SEED, verbose: bool = True) -> Splits:
+def split_dataset(df: pd.DataFrame, seed: int = SEED, verbose: bool = True, with_hard_val: bool = True) -> Splits:
     """所有方法共用的 train / val / test 切分（分層、固定 seed）。
 
     load_dataset 已依 norm_key 去重，因此近重複句不會同時出現在 train 與 test。
+
+    with_hard_val（預設開）：把 data_set/hard_val.csv（約 300 句手寫困難驗證集）併進 val。
+    2026-12-02 負責人決定：原本的 val 與訓練資料同源、第 1 個 epoch 就有 0.99，挑 checkpoint 與選門檻都很鈍，
+    所以挑 checkpoint、選門檻改看「val + hard_val」。hard_eval / blind_eval 仍只在挑完後評估。
     """
     X = df["text"].to_numpy(dtype=object)
     y = df["label"].to_numpy(dtype=object)
@@ -96,8 +101,17 @@ def split_dataset(df: pd.DataFrame, seed: int = SEED, verbose: bool = True) -> S
     )
     leak = {norm_key(t) for t in X_train} & {norm_key(t) for t in X_test}
     assert not leak, f"train/test near-duplicate leakage: {len(leak)}"
+    n_val = len(X_val)
+    X_hv, y_hv = load_hard_eval(HARD_VAL_PATH) if with_hard_val else (None, None)
+    if X_hv is not None:
+        hv_keys = {norm_key(t) for t in X_hv}
+        overlap = hv_keys & ({norm_key(t) for t in X_train} | {norm_key(t) for t in X_test})
+        assert not overlap, f"hard_val overlaps train/test: {len(overlap)}（重跑 step09）"
+        X_val = np.concatenate([X_val, X_hv])
+        y_val = np.concatenate([y_val, y_hv])
     if verbose:
-        print(f"Split: train={len(X_train)} val={len(X_val)} test={len(X_test)} (seed={seed})")
+        hv = f" (= {n_val} + hard_val {len(X_val) - n_val})" if len(X_val) != n_val else ""
+        print(f"Split: train={len(X_train)} val={len(X_val)}{hv} test={len(X_test)} (seed={seed})")
     return Splits(X_train, y_train, X_val, y_val, X_test, y_test)
 
 

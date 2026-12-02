@@ -14,7 +14,7 @@
 針對這些情境手寫了第四批 373 句樣本（`curated_seed_targeted.py`），v2 變成 11,128 筆，重訓後上線流程 hard_eval 0.918 → 0.956，模型已 commit（PR #43）。
 2026-11-28：第四批重訓後 Transformer 4選1 在 hard_eval 領先 OvR（原因見第 6 節），負責人決定維持 OvR、先補第五批 205 句樣本（`curated_seed_batch5.py`，v2 = 11,331 筆），並新增 200 句盲測集 `blind_eval`。
 2026-11-29 第五批重訓完：**上線流程 blind_eval 0.957**（上線中的舊模型是 0.917），依盲測集**維持 OvR 上線**（第 6 節）。新 OvR 模型等負責人 commit（第 4 節第 5 點）。
-2026-12-02 改成不早停、依 val macro-F1 挑 checkpoint 後重訓：Transformer 4選1 回到正常（blind_eval 0.869 → 0.950），**上線流程 0.954 與 4選1 0.950 打平（都判錯 9 句）**，是否改用 4選1 待負責人決定（第 6 節）。新模型等負責人 commit（第 4 節第 5 點）。
+2026-12-02 改成不早停、依 val macro-F1 挑 checkpoint 後重訓：Transformer 4選1 回到正常（blind_eval 0.869 → 0.950），**上線流程 0.954 與 4選1 0.950 打平（都判錯 9 句）**，是否改用 4選1 待負責人決定（第 6 節）。之後新增 301 句困難驗證集 hard_val 併進 val 來挑 checkpoint 與選門檻（第 4 節第 14 點），等負責人再重訓一次再比。
 另外上線的 `ws.py` 改成：模型沒把握（UNCERTAIN）時用保守回覆，不再當一般詢問放行（第 3.1 節）。
 第二輪修完了架構技術債 5、7～14（第 3.4 節）：async 串流、上下文跟著推理服務的 n_ctx 走、`ws_chat` 拆開、RAG 誤命中從 52/199 降到 3/199、前端狀態列改成情緒/安撫並拿掉姓名電話、GitHub Actions CI、刪除死碼與可重新產生的資料檔、目錄改名。只剩 6（等資料庫）。
 
@@ -168,6 +168,11 @@ curl -N http://127.0.0.1:10000/api/stream -H 'Content-Type: application/json' \
     **挑 checkpoint 和選門檻都只看 val；hard_eval 與 blind_eval 只在挑完之後評估，維持獨立。**
     2026-12-02 已重訓：4選1 挑到第 5 個 epoch，結果見第 6 節。每個模型的 `checkpoints\` 最多留 2 個（最佳 + 最新，只存權重約 400MB），已在 .gitignore。
     注意：val macro-F1 多在 0.99 以上，相鄰 epoch 只差 1～4 句，挑選帶有雜訊（Transformer OvR 的 NORMAL 仍挑第 1 個 epoch）。
+14. **困難驗證集 hard_val**（2026-12-02，負責人決定）：`data_pipeline/curated_hard_val.py` → `data_set/hard_val.csv`，301 句（NORMAL 111 / ABUSIVE 80 / PROMPT_ATTACK 60 / SPAM 50），Claude 依標籤定義手寫。
+    `common.split_dataset` 會把它併進 val，所以六支腳本挑 checkpoint 與選 OvR 門檻都看「val 907 + hard_val 301」；train / test 不變（step09 確認訓練集沒有和它重疊的列，v2 仍是 11,331 筆）。
+    它和訓練集、hard_eval、blind_eval 都不重疊（step09 + 測試檢查）。**不是照 blind_eval 的錯誤寫的，也不得照 blind_eval 改寫**；它參與選型，分數不是獨立指標。
+    sandbox 只跑得動 TF-IDF OvR：門檻從 0.39 / 0.60 / 0.48 / 0.43 變成 0.28 / 0.63 / 0.59 / 0.41，hard_eval 0.857 → 0.863、blind_eval 0.826 → 0.844（僅供確認流程，不拿來調整）。
+    **下一步：負責人重訓一次**（`.\run_all_training.ps1`），再用 blind_eval 比 OvR 與 4選1；決策卡上「是否換 4選1」等這次結果再定。
 
 ---
 
